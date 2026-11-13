@@ -31,6 +31,16 @@ func run(main: Node) -> int:
 	check(kinds.has("shop") and kinds.has("crew") and kinds.has("pets") and kinds.has("reshell"), "HQ booths exist")
 	check(get_tree().get_nodes_in_group("oysters").size() >= 30, "oyster beds are growing (%d)" % get_tree().get_nodes_in_group("oysters").size())
 	check(main.refs.gates.size() == 7, "all gates closed on a fresh save")
+	# --- a run opens at dawn; the menu only closes by starting the day
+	check(e.phase == "prep" and e.day == 1 and main.menu != null and main.menu.tab == "shark", "a new run opens at dawn on THE SHARK")
+	main.close_menu()
+	check(main.menu != null, "the dawn menu won't close without starting the day")
+	check(Game.start_day() and e.phase == "work", "START DAY")
+	await frames(3)
+	check(main.menu == null and av.input_enabled, "starting the day closes the dawn menu")
+	var left0 := e.day_left
+	await frames(10)
+	check(e.day_left < left0, "the day clock runs")
 
 	# --- walk
 	var start := av.global_position
@@ -72,10 +82,12 @@ func run(main: Node) -> int:
 	check(e.cash > cash0 and e.meat_count == 0, "stepping on the sell pad sells (%s)" % Num.cash(e.cash))
 	# --- buy upgrades through the menu
 	e.cash = 1e5
+	check(not Game.buy_upgrade("rake") and e.level("rake") == 0, "no shopping while the day runs")
+	check(not Game.unlock_zone(1), "no gates while the day runs")
 	main.open_menu("shop")
 	await frames(3)
 	check(main.menu != null and not av.input_enabled, "menu opens and pauses input")
-	check(Game.buy_upgrade("rake") and e.level("rake") == 1, "buy Rake Power")
+	check(main.menu.shut_lbl.visible and main.menu.spend_buttons.all(func(b: Button) -> bool: return b.disabled), "mid-day the menu is look-only")
 	for tab in ["crew", "pets", "reshell", "map", "shop"]:
 		main.open_menu(tab)
 		await frames(2)
@@ -83,6 +95,8 @@ func run(main: Node) -> int:
 	main.close_menu()
 	await frames(2)
 	check(main.menu == null and av.input_enabled, "menu closes")
+	e.phase = "prep"    # dawn for the shopping below (the real transitions are tested further down)
+	check(Game.buy_upgrade("rake") and e.level("rake") == 1, "buy Rake Power at dawn")
 	# --- gates
 	check(Game.unlock_zone(1), "unlock Rocky Point")
 	await frames(3)
@@ -94,7 +108,7 @@ func run(main: Node) -> int:
 		Game.hire(id)
 	await frames(3)
 	check(main.crew_yard.npcs.get("deckhand", []).size() == 2, "hired deckhands appear")
-	check(int(e.assignment()["deckhand"][0]) == 2 and main.crew_yard.shown_at("deckhand", 0) == 2, "crew fill the Muddy Shallows first")
+	check(int(e.assignment()["deckhand"][1]) == 2 and main.crew_yard.shown_at("deckhand", 1) == 2, "unplaced crew work the best beach")
 	# --- feed the Dock Bin yourself, train the crew
 	var bin_st := _station("bin", 0)
 	check(bin_st != null, "the Dock Bin is a station")
@@ -129,7 +143,7 @@ func run(main: Node) -> int:
 	await frames(3)
 	check(Game.hire("deckhand"), "hire into the new beach")
 	await frames(3)
-	check(main.crew_yard.shown_at("deckhand", 2) == moved_before + 1, "the new hire works the new beach")
+	check(int(e.assignment()["deckhand"][2]) == Catalog.crew_slots(2, "deckhand") and main.crew_yard.shown_at("deckhand", 2) > moved_before, "crew move up to the new best beach")
 	check(Game.buy_lab() and Game.hire("rakebot"), "robots: lab + RakeBot")
 	await frames(2)
 	check(main.crew_yard.npcs.get("rakebot", []).size() == 1, "RakeBot shows up")
@@ -146,6 +160,7 @@ func run(main: Node) -> int:
 	av.teleport(WorldBuilder.zone_spawn(1))
 	await frames(3)
 	check(WorldBuilder.zone_at(av.global_position.x) == 1, "teleport to Rocky Point")
+	e.phase = "work"
 	# --- alt-tab: the world keeps running (idle game), the mouse is released, a held click is dropped
 	av.holding = true
 	var earned0 := e.lifetime
@@ -219,6 +234,46 @@ func run(main: Node) -> int:
 	check(tut.body_lbl.text.contains("W") and tut.body_lbl.text.contains("D"), "tutorial text names the bound keys")
 	tut.skip()
 	check(not tut.active and Settings.tutorial_done, "tutorial can be skipped")
+	# --- the day cycle: placement at dawn, nightfall report, shenanigans, broken knees
+	e.phase = "prep"
+	var shal := int(e.assignment()["deckhand"][0])
+	check(Game.alloc_move("deckhand", 0, 1) and int(e.assignment()["deckhand"][0]) == shal + 1, "place a deckhand on the Shallows at dawn")
+	await frames(3)
+	check(main.crew_yard.shown_at("deckhand", 0) == mini(shal + 1, CrewYard.MAX_SHOWN.deckhand), "the placement shows on the beach")
+	for tab in ["beaches", "shark"]:
+		main.open_menu(tab)
+		await frames(2)
+		check(main.menu != null and main.menu.tab == tab and main.menu.list.get_child_count() > 0, "dawn tab %s renders" % tab)
+	check(Game.start_day() and main.menu == null and main.avatar.input_enabled, "START DAY from the dawn menu")
+	check(not Game.alloc_move("deckhand", 0, 1), "crew can't be moved mid-day")
+	var day0 := e.day
+	e.cash = e.debt_due() + 500.0
+	Game.force_end_day()
+	await frames(3)
+	check(main.report != null and e.phase == "prep" and e.day == day0 + 1 and is_equal_approx(e.cash, 500.0), "nightfall: the shark takes his cut, the report shows")
+	check(main.pause_menu == null and not main.avatar.input_enabled, "the report holds the game")
+	main.report._finish_now()
+	main.report._continue()
+	await frames(3)
+	check(main.report == null and main.menu != null and main.menu.tab == "shark", "after the report: dawn")
+	e.hazards = [{"id": "tide", "zone": 1, "crew": "", "paid": false}]
+	check(Game.start_day(), "start a flooded day")
+	await frames(20)
+	var wet := 0
+	for oy in get_tree().get_nodes_in_group("oysters"):
+		if (oy as OysterPickup).zone_i == 1 and not (oy as OysterPickup).dead:
+			wet += 1
+	check(wet == 0 and e.role_rate("catch", 1) == 0.0, "a King Tide washes out Rocky Point's beds and its crew (%d left)" % wet)
+	e.cash = 0.0
+	Game.force_end_day()
+	await frames(3)
+	check(e.phase == "over" and main.report != null, "short on cash: he breaks your knees")
+	main.report._finish_now()
+	main.report._continue()
+	await frames(8)
+	check(e.phase == "prep" and e.day == 1 and e.zones_unlocked == 1 and e.crew.is_empty(), "a new run starts on day 1")
+	check(main.refs.gates.size() == 7 and main.menu != null, "the coast resets and dawn opens")
+	check(is_instance_valid(main.avatar) and main.avatar.pets.size() == 1, "pets survive broken knees")
 	# --- re-shell rebuilds the world
 	e._earn(e.reshell_cost())
 	check(Game.reshell(), "Re-Shell")

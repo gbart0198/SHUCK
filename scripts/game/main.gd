@@ -14,6 +14,9 @@ var pause_menu: PauseMenu
 var title: TitleMenu
 var title_t := 0.0
 var _pause_pending := false
+var report_layer: CanvasLayer
+var report: DayReport
+var _tick_s := -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -22,7 +25,11 @@ func _ready() -> void:
 	Game.reshelled.connect(func() -> void:
 		# A Re-Shell rebuilds the world from scratch: gates come back, crew go home.
 		await get_tree().create_timer(1.2).timeout
-		_rebuild())
+		await _rebuild()
+		open_prep())
+	Game.day_started.connect(_on_day_started)
+	Game.day_ended.connect(show_report)
+	Game.run_reset.connect(_on_run_reset)
 	var args := OS.get_cmdline_user_args()
 	if not Game.in_session:
 		_enter_title()
@@ -32,6 +39,8 @@ func _ready() -> void:
 		hud.show_offline(Game.offline_earned, Game.offline_seconds)
 	if "--integration" in args:
 		await get_tree().process_frame
+		open_prep()
+		await get_tree().process_frame
 		var runner: Node = load("res://tests/integration_runner.gd").new()
 		add_child(runner)
 		var code: int = await runner.run(self)
@@ -39,6 +48,15 @@ func _ready() -> void:
 		return
 	if "--demo" in args:
 		_demo_state()
+	# dev sessions skip dawn unless asked (--dawn); a real session opens on the dawn menu
+	if "--dawn" in args or Game.save_enabled:
+		_enter_phase()
+	else:
+		Game.start_day()
+	if "--report" in args:
+		show_report({"day": Game.empire.day, "hand": 1840.0, "crew": 12650.0, "stolen": 900.0, "earned": 14490.0, "bank_before": 52000.0,
+			"due": Catalog.debt(Game.empire.day), "paid": true, "bank_after": 52000.0 - Catalog.debt(Game.empire.day), "loan_left": Game.empire.loan_left,
+			"next_due": Catalog.debt(Game.empire.day + 1), "over": "--knees" in args, "won": false})
 	if "--at-bench" in args:
 		avatar.global_position = Vector3(14, 0.5, 4.4)
 		avatar.look_at_dir(PI, -0.5)
@@ -106,7 +124,7 @@ func _build() -> void:
 	ui.add_child(hud)
 
 func _rebuild() -> void:
-	close_menu()
+	close_menu(true)
 	for n in [world, ui]:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -119,7 +137,77 @@ func _process(dt: float) -> void:
 		title_t += dt
 		avatar.look_at_dir(-0.75 + sin(title_t * 0.06) * 0.35, -0.07 + sin(title_t * 0.045) * 0.03)
 	if avatar != null and is_instance_valid(avatar) and not get_tree().paused:
-		WorldBuilder.blend_atmosphere(refs, avatar.global_position.x, dt)
+		WorldBuilder.blend_atmosphere(refs, avatar.global_position.x, dt, _night())
+	_clock_ticks()
+
+## How far into the night we are (0 = dawn light, 1 = full dark): the day starts in the game's usual
+## dusky light and sinks into night over its last half.
+func _night() -> float:
+	var e := Game.empire
+	if title != null or not Game.in_session:
+		return 0.0
+	match e.phase:
+		"work": return smoothstep(0.45, 1.0, 1.0 - e.day_left / Catalog.DAY_SECONDS) * 0.8
+		"over": return 0.85
+	return 0.0
+
+## The last ten seconds of the day tick out loud.
+func _clock_ticks() -> void:
+	var e := Game.empire
+	if e.phase != "work" or get_tree().paused:
+		_tick_s = -1
+		return
+	var s := int(ceil(e.day_left))
+	if s != _tick_s and s <= 10 and s > 0:
+		Sfx.play("tick" if s % 2 == 0 else "tock", -6.0 + (10.0 - float(s)) * 0.4)
+	_tick_s = s
+
+# ------------------------------------------------------------------ the day cycle
+## Whatever the run's phase calls for when a session starts.
+func _enter_phase() -> void:
+	match Game.empire.phase:
+		"prep":
+			open_prep()
+		"over", "won":
+			# the shark came while you were away: the run is gone
+			Game.new_run()
+		_:
+			pass
+
+## Dawn: the menu opens on THE SHARK tab and stays up until you START the day.
+func open_prep() -> void:
+	if Game.empire.phase != "prep" or title != null:
+		return
+	open_menu("shark")
+
+func _on_day_started() -> void:
+	close_menu(true)
+
+## Nightfall: the tally screen over everything. Continue → dawn (or a fresh run).
+func show_report(rep: Dictionary) -> void:
+	close_menu(true)
+	if report_layer != null and is_instance_valid(report_layer):
+		report_layer.queue_free()
+	report_layer = CanvasLayer.new()
+	report_layer.layer = 35
+	report_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(report_layer)
+	report = DayReport.new()
+	report.report = rep
+	report_layer.add_child(report)
+	avatar.set_input(false)
+	report.continued.connect(func() -> void:
+		report_layer.queue_free()
+		report_layer = null
+		report = null
+		if Game.empire.phase in ["over", "won"]:
+			Game.new_run()
+		else:
+			open_prep())
+
+func _on_run_reset() -> void:
+	await _rebuild()
+	open_prep()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if title != null:
@@ -127,7 +215,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
 		if pause_menu != null:
 			return
-		if menu != null and is_instance_valid(menu):
+		if report != null:
+			return
+		if menu != null and is_instance_valid(menu) and Game.empire.phase != "prep":
 			close_menu()
 		else:
 			open_pause()
@@ -159,7 +249,7 @@ func _remove_gate(i: int, animate: bool) -> void:
 	tw.tween_callback(g.queue_free)
 
 func open_menu(tab: String) -> void:
-	if pause_menu != null:
+	if pause_menu != null or report != null:
 		return
 	hud.tutorial.notify("menu_" + tab)
 	if menu != null and is_instance_valid(menu):
@@ -169,14 +259,18 @@ func open_menu(tab: String) -> void:
 	menu.tab = tab
 	ui.add_child(menu)
 	avatar.set_input(false)
-	menu.closed.connect(close_menu)
+	menu.closed.connect(func() -> void: close_menu())
+	menu.start_day.connect(func() -> void: Game.start_day())
 	menu.teleport.connect(func(zi: int) -> void: avatar.teleport(WorldBuilder.zone_spawn(zi)))
 
-func close_menu() -> void:
+## At dawn the menu only closes by starting the day (force = the game closing it itself).
+func close_menu(force := false) -> void:
+	if not force and Game.empire.phase == "prep" and Game.in_session and title == null:
+		return
 	if menu != null and is_instance_valid(menu):
 		menu.queue_free()
 	menu = null
-	if avatar != null and is_instance_valid(avatar) and pause_menu == null:
+	if avatar != null and is_instance_valid(avatar) and pause_menu == null and report == null:
 		avatar.set_input(true)
 	Game.write_save()
 
@@ -210,6 +304,7 @@ func _open_pause_now() -> void:
 		Settings.save()
 		get_tree().quit())
 	pause_menu.main_menu_requested.connect(func() -> void:
+		menu = null
 		Game.end_session()
 		Settings.save()
 		get_tree().paused = false
@@ -224,7 +319,7 @@ func close_pause() -> void:
 	pause_layer = null
 	pause_menu = null
 	get_tree().paused = false
-	if menu == null:
+	if menu == null and report == null:
 		avatar.set_input(true)
 	Game.write_save()
 
@@ -254,6 +349,9 @@ func _enter_title() -> void:
 func _demo_state() -> void:
 	var e := Game.empire
 	e.cash = 185000.0
+	e.day = 9
+	e.loan_left = Catalog.LOAN_TOTAL - 260000.0
+	e.hazards = [{"id": "tide", "zone": 1, "crew": "", "paid": false}, {"id": "strike", "zone": -1, "crew": "shucker", "paid": false}]
 	e.total_earned = 900000.0
 	e.lifetime = 900000.0
 	e.pearls = 64

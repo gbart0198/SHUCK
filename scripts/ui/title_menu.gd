@@ -112,7 +112,7 @@ func _detail(text: String) -> Label:
 	return l
 
 static func _summary(s: Dictionary) -> String:
-	return "%s  ·  %s  ·  %s  ·  %s played" % [s.name, s.zone, Num.cash(float(s.cash)), Num.duration(float(s.play_time))]
+	return "%s  ·  Day %d  ·  %s  ·  %s  ·  %s played" % [s.name, int(s.get("day", 1)), s.zone, Num.cash(float(s.cash)), Num.duration(float(s.play_time))]
 
 static func _ago(t: float) -> String:
 	var d := Time.get_unix_time_from_system() - t
@@ -162,7 +162,7 @@ func _load() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(info)
 		info.add_child(UiKit.title(str(s.name), 24, UiKit.CREAM))
-		info.add_child(UiKit.label("%s  ·  %s  ·  %s%s" % [s.zone, s.rank, Num.cash(float(s.cash)), ("  ·  %d Golden Shell%s" % [s.shells, "" if int(s.shells) == 1 else "s"]) if int(s.shells) > 0 else ""], 15, UiKit.MUTED))
+		info.add_child(UiKit.label("Day %d  ·  %s  ·  %s  ·  %s%s" % [int(s.get("day", 1)), s.zone, s.rank, Num.cash(float(s.cash)), ("  ·  %d Golden Shell%s" % [s.shells, "" if int(s.shells) == 1 else "s"]) if int(s.shells) > 0 else ""], 15, UiKit.MUTED))
 		info.add_child(UiKit.label("Played %s  ·  last played %s" % [Num.duration(float(s.play_time)), _ago(float(s.last_played))], 14, UiKit.MUTED))
 		var btns := UiKit.vbox(6)
 		btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER

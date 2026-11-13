@@ -28,7 +28,7 @@ func steps() -> Array[Dictionary]:
 		{"title": "Fill your bucket", "text": "Rake a few more. Hold %s to keep raking. Your bucket is the bar at the bottom." % k.call("interact")},
 		{"title": "Shuck", "text": "Go to the SHUCK shack on the boardwalk. Stand at the bench and press %s to stab. Time it on the gold band for a PERFECT (double meat)." % k.call("interact")},
 		{"title": "Sell", "text": "Walk onto the SELL dock next door. Standing on it sells all your meat."},
-		{"title": "Spend it", "text": "Press %s to open the Shop and buy Rake Power or a Bigger Bucket. Booths behind the boardwalk open the same menus when you walk up and press %s." % [k.call("menu_shop"), k.call("use")]},
+		{"title": "Mind the shark", "text": "The clock at the top is your day. At nightfall the loan shark takes his payment from your bank. Shops only open at dawn: press %s to peek at the Shop and plan tomorrow's buys." % k.call("menu_shop")},
 		{"title": "You're set", "text": "Press [Esc] any time to pause, rebind keys, change settings or replay this tutorial. %s Crew, %s Pets, %s Map." % [k.call("menu_crew"), k.call("menu_pets"), k.call("menu_map")]},
 	]
 
@@ -37,7 +37,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box = UiKit.panel(Color(UiKit.HUD_BG, 0.92), UiKit.ORANGE.darkened(0.25))
 	box.custom_minimum_size = Vector2(560, 0)
-	UiKit.anchor(box, Control.PRESET_CENTER_TOP, Vector2(-280, 64))
+	UiKit.anchor(box, Control.PRESET_CENTER_TOP, Vector2(-280, 180))
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
 	var v := UiKit.vbox(4)

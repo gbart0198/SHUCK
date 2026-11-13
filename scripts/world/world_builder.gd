@@ -86,7 +86,8 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	refs["sea"] = sea
 
 ## Blend the sky, fog and light toward the zone the player is standing in.
-static func blend_atmosphere(refs: Dictionary, x: float, dt: float) -> void:
+## night: 0 = the zone's normal dusk light, 1 = deep night (the day cycle darkens toward it).
+static func blend_atmosphere(refs: Dictionary, x: float, dt: float, night := 0.0) -> void:
 	var w := Catalog.ZONE_WIDTH
 	var zf := clampf(x / w - 0.5, 0.0, float(Catalog.ZONES.size() - 1))
 	var i0 := int(floor(zf))
@@ -96,18 +97,21 @@ static func blend_atmosphere(refs: Dictionary, x: float, dt: float) -> void:
 	var a := Catalog.zone(i0)
 	var b := Catalog.zone(i1)
 	var k := clampf(dt * 2.0, 0.0, 1.0)
+	var n := clampf(night, 0.0, 1.0)
+	var dark := Color(0.02, 0.03, 0.07)
+	var moon := Color(0.55, 0.62, 0.85)
 	var env: Environment = refs.env
 	var sky: ProceduralSkyMaterial = refs.sky
 	var sun: DirectionalLight3D = refs.sun
-	sky.sky_top_color = sky.sky_top_color.lerp((a.sky_top as Color).lerp(b.sky_top, t), k)
-	sky.sky_horizon_color = sky.sky_horizon_color.lerp((a.sky_bottom as Color).lerp(b.sky_bottom, t), k)
+	sky.sky_top_color = sky.sky_top_color.lerp((a.sky_top as Color).lerp(b.sky_top, t).lerp(dark, n), k)
+	sky.sky_horizon_color = sky.sky_horizon_color.lerp((a.sky_bottom as Color).lerp(b.sky_bottom, t).lerp(Color(0.08, 0.09, 0.16), n), k)
 	sky.ground_horizon_color = sky.sky_horizon_color
 	sky.ground_bottom_color = sky.ground_bottom_color.lerp((a.water as Color).lerp(b.water, t), k)
-	env.fog_light_color = env.fog_light_color.lerp((a.fog as Color).lerp(b.fog, t), k)
-	env.ambient_light_color = env.ambient_light_color.lerp((a.sky_bottom as Color).lerp(b.sky_bottom, t), k)
-	env.ambient_light_energy = lerpf(env.ambient_light_energy, lerpf(float(a.ambient), float(b.ambient), t), k)
-	sun.light_color = sun.light_color.lerp((a.light as Color).lerp(b.light, t), k)
-	sun.light_energy = lerpf(sun.light_energy, lerpf(float(a.light_energy), float(b.light_energy), t), k)
+	env.fog_light_color = env.fog_light_color.lerp((a.fog as Color).lerp(b.fog, t).lerp(Color(0.05, 0.06, 0.1), n), k)
+	env.ambient_light_color = env.ambient_light_color.lerp((a.sky_bottom as Color).lerp(b.sky_bottom, t).lerp(moon, n), k)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, lerpf(float(a.ambient), float(b.ambient), t) * (1.0 - 0.45 * n), k)
+	sun.light_color = sun.light_color.lerp((a.light as Color).lerp(b.light, t).lerp(moon, n), k)
+	sun.light_energy = lerpf(sun.light_energy, lerpf(float(a.light_energy), float(b.light_energy), t) * (1.0 - 0.7 * n), k)
 
 static func _wall(root: Node3D, pos: Vector3, size: Vector3) -> StaticBody3D:
 	var b := StaticBody3D.new()

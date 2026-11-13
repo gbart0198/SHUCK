@@ -59,7 +59,7 @@ The game opens on a title screen: **Continue**, **Load Save**, **New Game** (a n
 overwriting one), **Settings** and **Quit**. A 10-step tutorial runs when you start a new game and names
 whatever keys you have bound; skip or replay it from the pause menu. Settings: volume, fullscreen,
 VSync, FOV, head bob, mouse sensitivity, invert Y. Walking up to a booth at HQ also opens its menu.
-Tabbing out does not pause: your crew keep working, and a click takes control again.
+Tabbing out does not pause: the day clock and your crew keep running, and a click takes control again.
 
 ## Look
 
@@ -100,7 +100,7 @@ robots, Re-Shell). Use that when tuning numbers.
 scripts/sim/catalog.gd       every number: zones, upgrades, crew, robots, pets, ranks, events
 scripts/sim/empire.gd        the whole economy as one plain object (no nodes): testable headless
 scripts/sim/num.gd           1.23K / 4.56M / 7.89B formatting
-scripts/game/game_state.gd   autoload "Game": owns the Empire, save slots/autosave/offline, signals
+scripts/game/game_state.gd   autoload "Game": owns the Empire, save slots/autosave, the day cycle, signals
 scripts/game/save_store.gd   save-slot files (list, load, write, delete, migrate the old save)
 scripts/game/main.gd         builds the world, avatar, HUD, menus
 scripts/game/avatar.gd       first-person fisherman: look, move, rake, shuck, sell, pets

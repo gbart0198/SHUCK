@@ -9,10 +9,13 @@ signal sold(amount: float)
 signal pet_hatched(id: String)
 signal reshelled
 signal zone_unlocked(i: int)
+signal day_started
+signal day_ended(report: Dictionary)
+signal run_reset
 
 const AUTOSAVE := 20.0
 ## Flags that start a throwaway dev session straight into the game (no title screen, no saving).
-const DEV_FLAGS := ["--fresh", "--integration", "--demo", "--at-bench", "--pause"]
+const DEV_FLAGS := ["--fresh", "--integration", "--demo", "--at-bench", "--pause", "--dawn", "--report"]
 
 var empire: Empire
 var store := SaveStore.new()
@@ -60,10 +63,7 @@ func load_slot(slot: int) -> bool:
 	active_slot = slot
 	in_session = true
 	_reset_session()
-	var now := Time.get_unix_time_from_system()
-	if empire.last_seen > 0.0 and now > empire.last_seen + 60.0:
-		offline_seconds = now - empire.last_seen
-		offline_earned = empire.offline(offline_seconds)
+	# No offline earnings any more: the day clock IS the game. A day in progress resumes where it was.
 	return true
 
 ## Title screen "New Game": a fresh empire in the next free slot (never overwrites a save).
@@ -119,9 +119,14 @@ func _process(dt: float) -> void:
 		return
 	if get_tree().paused:
 		return
-	_clock += dt
 	_play_accum += dt
+	if empire.phase != "work":
+		return     # dawn / game over: the clock and the crew wait for you
+	_clock += dt
 	var r := empire.tick(dt)
+	if bool(r.day_over):
+		_end_day()
+		return
 	if float(r.sold) > 0.0:
 		_record_income(float(r.sold))
 	if str(r.event_started) != "":
@@ -148,6 +153,80 @@ func income_per_sec() -> float:
 		s += float(e[1])
 	return maxf(s / 10.0, empire.passive_income())
 
+# ------------------------------------------------------------------ the day
+func start_day() -> bool:
+	if not empire.start_day():
+		return false
+	Sfx.play("door", -4.0)
+	Sfx.play("gull", -8.0)
+	banner.emit("DAY %d" % empire.day, "The shark wants %s by nightfall" % Num.cash(empire.debt_due()), UiKit.CREAM)
+	day_started.emit()
+	changed.emit()
+	write_save()
+	return true
+
+func _end_day() -> void:
+	var rep := empire.end_day()
+	_income_window.clear()
+	day_ended.emit(rep)
+	changed.emit()
+	write_save()
+
+## Dev/test: end the working day right now.
+func force_end_day() -> void:
+	if empire.phase == "work":
+		empire.day_left = 0.0
+		_end_day()
+
+func new_run() -> bool:
+	if not empire.new_run():
+		return false
+	Sfx.play("splash", -4.0)
+	run_reset.emit()
+	changed.emit()
+	write_save()
+	return true
+
+func pay_loan(amount: float) -> float:
+	var p := empire.pay_loan(amount)
+	if p > 0.0:
+		Sfx.play("money", -2.0)
+		toast.emit("Paid %s off the loan. %s to go." % [Num.cash(p), Num.cash(empire.loan_left)], UiKit.GOLD)
+		changed.emit()
+		write_save()
+	else:
+		Sfx.play("fail", -10.0)
+	return p
+
+func pay_hazard(i: int) -> bool:
+	if empire.pay_hazard(i):
+		Sfx.play("coin", -4.0)
+		var h: Dictionary = empire.hazards[i]
+		toast.emit("Pizza's here. The strike is over." if str(h.id) == "strike" else "The repair guy oiled every robot.", UiKit.GREEN)
+		changed.emit()
+		return true
+	_shut_or_fail()
+	return false
+
+func alloc_move(id: String, zone_i: int, delta: int) -> bool:
+	if empire.alloc_move(id, zone_i, delta):
+		Sfx.play("click", -10.0, 1.1 if delta > 0 else 0.9)
+		changed.emit()
+		return true
+	Sfx.play("fail", -12.0)
+	return false
+
+func alloc_reset(id := "") -> void:
+	if empire.alloc_reset(id):
+		Sfx.play("click", -8.0)
+		changed.emit()
+
+## A purchase was refused: say why if it's because the shops are shut.
+func _shut_or_fail() -> void:
+	Sfx.play("fail", -10.0)
+	if not empire.shop_open() and empire.phase == "work":
+		toast.emit("Shops are shut while you work. Spend it at dawn.", Color(1, 0.6, 0.45))
+
 # ------------------------------------------------------------------ actions (UI + world call these)
 func do_sell() -> float:
 	var v := empire.sell()
@@ -164,7 +243,7 @@ func buy_upgrade(id: String) -> bool:
 		toast.emit("%s → Lv %d" % [Catalog.upgrade(id).name, empire.level(id)], Color(0.5, 0.9, 1.0))
 		changed.emit()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func hire(id: String) -> bool:
@@ -173,7 +252,7 @@ func hire(id: String) -> bool:
 		toast.emit("Hired a %s! (%d total)" % [Catalog.crew(id).name, empire.owned(id)], Color(1.0, 0.85, 0.4))
 		changed.emit()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func train(id: String) -> bool:
@@ -183,7 +262,7 @@ func train(id: String) -> bool:
 		toast.emit("%s %s Lv %d: x%s speed" % [c.name, "firmware" if bool(c.robot) else "training", empire.train_level(id), Num.short(empire.train_mult(id))], Color(0.55, 0.9, 0.85))
 		changed.emit()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 ## Dump the bucket into the crew Dock Bin. Returns how many went in.
@@ -209,7 +288,7 @@ func buy_lab() -> bool:
 		banner.emit("ROBOTICS LAB BUILT", "Robots unlocked in CREW", Color(0.3, 1.0, 1.0))
 		changed.emit()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func buy_factory() -> bool:
@@ -218,7 +297,7 @@ func buy_factory() -> bool:
 		toast.emit("Mega-Factory Lv %d: robots x%s" % [empire.factory, Num.short(empire.robot_mult())], Color(0.3, 1.0, 1.0))
 		changed.emit()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func unlock_zone(i: int) -> bool:
@@ -229,7 +308,7 @@ func unlock_zone(i: int) -> bool:
 		changed.emit()
 		write_save()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func reshell() -> bool:
@@ -240,13 +319,13 @@ func reshell() -> bool:
 		changed.emit()
 		write_save()
 		return true
-	Sfx.play("fail", -10.0)
+	_shut_or_fail()
 	return false
 
 func hatch(clam_id: String) -> String:
 	var id := empire.hatch(clam_id)
 	if id == "":
-		Sfx.play("fail", -10.0)
+		_shut_or_fail()
 		return ""
 	var p := Catalog.pet(id)
 	var rar: Dictionary = Catalog.RARITIES[int(p.rarity)]

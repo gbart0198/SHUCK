@@ -85,6 +85,46 @@ const TRAIN_GROWTH := 3.0
 const TRAIN_MAX := 40
 const TRAIN_STEP := 0.25   # +25% speed per level
 
+# ------------------------------------------------------------------ the loan shark (day cycle)
+## Every day is a fixed stretch of work time. At nightfall the shark takes what he's owed out of
+## your bank. Short = the run is over. What's left is yours to spend at dawn (the ONLY time the
+## shops, the hiring hall and the gates are open). Each night's payment grows by a factor that starts
+## steep (early income snowballs fast) and eases toward DEBT_GROWTH_LATE:
+##   debt(1) = DEBT_BASE,  debt(d+1) = debt(d) * (DEBT_GROWTH_LATE + DEBT_GROWTH_EARLY * e^(-(d-1)/DEBT_EASE))
+const DAY_SECONDS := 240.0
+const DEBT_BASE := 15.0
+const DEBT_GROWTH_LATE := 1.18
+const DEBT_GROWTH_EARLY := 0.75
+const DEBT_EASE := 25.0
+## The whole loan. Every nightly payment comes off it, and you can pay extra at dawn. Clear it and
+## you're free: that's the win. $1T: the top of what one run can earn. With all 8 beaches a strong run
+## pays it off around day 60-65; a greedy bot that never reaches Golden Atoll hits the wall first.
+const LOAN_TOTAL := 1000000000000.0
+
+## Shenanigans: from day HAZARD_FROM on, each dawn may roll trouble for the coming day. They're
+## announced at dawn so you can re-allocate crew, pay someone off, or just brace.
+##   tide     King Tide floods one beach: nobody can rake or shuck there, its beds wash out.
+##   redtide  Red Tide on one beach: its oysters are worth half (crew's and yours).
+##   strike   Union Meeting: one crew type sits on upturned buckets all day. Pizza money ends it.
+##   rust     Salt Rust: robots run at half speed. The repair guy fixes it, for a fee.
+##   gulls    Gull Heist: seagulls loot every Meat Crate a little each second. Sell often.
+##   hangover Crew Hangover: everyone works at 40% for the first third of the day.
+##   wedding  The Shark's Cousin's Wedding: tonight's payment is 35% bigger.
+const HAZARD_FROM := 3
+const HAZARDS: Array[Dictionary] = [
+	{"id": "tide", "name": "KING TIDE", "desc": "%s is underwater. No raking or shucking there today. Move your crew!", "weight": 3.0, "color": Color(0.35, 0.6, 0.85)},
+	{"id": "redtide", "name": "RED TIDE", "desc": "%s oysters taste like pennies. Worth half today.", "weight": 2.0, "color": Color(0.85, 0.35, 0.3)},
+	{"id": "strike", "name": "UNION MEETING", "desc": "Your %ss are on strike over the lack of pizza. Pay up or they sit all day.", "weight": 3.0, "color": Color(0.95, 0.6, 0.25)},
+	{"id": "rust", "name": "SALT RUST", "desc": "The robots squeak. Half speed unless the repair guy comes by.", "weight": 2.0, "color": Color(0.7, 0.5, 0.35)},
+	{"id": "gulls", "name": "GULL HEIST", "desc": "A gang of gulls is looting the Meat Crates. Sell early, sell often.", "weight": 2.5, "color": Color(0.92, 0.92, 0.88)},
+	{"id": "hangover", "name": "CREW HANGOVER", "desc": "Last night's clambake got out of hand. Crew at 40% until mid-morning.", "weight": 2.0, "color": Color(0.6, 0.8, 0.45)},
+	{"id": "wedding", "name": "COUSIN'S WEDDING", "desc": "The shark's cousin is getting married. Tonight's payment is 35% bigger.", "weight": 1.5, "color": Color(0.95, 0.55, 0.75)},
+]
+const HAZARD_PAY := 0.25        # strike / rust fix costs this share of tonight's payment
+const GULL_RATE := 0.02         # share of each crate stolen per second
+const HANGOVER_MULT := 0.4
+const WEDDING_MULT := 1.35
+
 # ------------------------------------------------------------------ ranks (lifetime cash)
 const RANKS: Array[Dictionary] = [
 	{"at": 0.0, "name": "Lowly Fisherman"},
@@ -224,6 +264,25 @@ static func train_mult(lv: int) -> float:
 
 static func factory_cost(level: int) -> float:
 	return FACTORY_BASE * pow(FACTORY_GROWTH, float(level))
+
+static func hazard(id: String) -> Dictionary:
+	for h in HAZARDS:
+		if h.id == id:
+			return h
+	return {}
+
+## Chance of trouble at dawn of this day, and how many troubles can stack.
+static func hazard_chance(day: int) -> float:
+	return 0.0 if day < HAZARD_FROM else minf(0.9, 0.35 + 0.04 * float(day - HAZARD_FROM))
+
+static func hazard_max(day: int) -> int:
+	return 1 if day < 10 else (2 if day < 20 else 3)
+
+static func debt(day: int) -> float:
+	var v := DEBT_BASE
+	for i in maxi(1, day) - 1:
+		v *= DEBT_GROWTH_LATE + DEBT_GROWTH_EARLY * exp(-float(i) / DEBT_EASE)
+	return floor(v)
 
 static func reshell_cost(rebirths: int) -> float:
 	return RESHELL_BASE * pow(RESHELL_GROWTH, float(rebirths))

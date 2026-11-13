@@ -10,11 +10,17 @@ SHUCK's original foggy, dusk-lit pier art style.
 
 - **Loop:** rake oysters on the mudflat → shuck at a bench (timing meter, gold band = PERFECT) →
   walk onto a sell dock → spend on upgrades / gates / crew / robots / pets → Re-Shell (prestige).
+- **Roguelike day cycle (branch `roguelike-debt`):** you owe a loan shark T. Each day is a 4-minute
+  work clock; at nightfall he takes that day's payment from your bank (it grows every day). Short =
+  knees broken, the run ends (pets, pearls, shells and records survive). Clear the whole loan to win.
+  **All buying happens at dawn** (between days); during the day the menus are look-only. At dawn you
+  also place crew on any beach and deal with the day's **shenanigans** (King Tide, Red Tide, Union
+  Meeting, Salt Rust, Gull Heist, Crew Hangover, Cousin's Wedding).
 - **Progression:** start as "Lowly Fisherman" on the Muddy Shallows and end with an automated empire
   across 8 beaches (Deckhands, Shuckers, Coordinators, RakeBots, ShuckBot 3000s, Sell Drones,
   Mega-Factory).
-- **No bosses, no levels, no shifts, no quotas, no tickets.** Deliberately removed at the user's
-  request; don't reintroduce them. Beaches are one continuous walkable coast behind purchasable gates,
+- **No bosses, no levels, no shifts, no tickets.** The daily loan-shark payment is the one quota,
+  added at the user's request (2026-11-12). Beaches are one continuous walkable coast behind purchasable gates,
   not levels.
 
 ## User preferences and decisions (honour these)
@@ -33,8 +39,9 @@ Gameplay decisions (each was an explicit request; the numbers are in "Economy" b
   person); upgrades should feel strong because the early game is hard.
 - **Tools must not outrun the beaches.** The user found tools "way too easy to become super
   powerful"; they were rebalanced and smoke checks now guard it.
-- **Workers fill the LOWEST beach first** (all Shallows slots, then Rocky Point, ...). No free slot
-  anywhere = you can't hire.
+- **Crew go where you place them at dawn** (BEACHES tab, `Empire.alloc`). Types you haven't placed
+  fill the **BEST** unlocked beach first, then the next one down (this replaced "lowest first"). No
+  free slot anywhere = you can't hire. Placed workers can be left idle.
 - **Two upgrade paths per worker type:** HIRE (more of them) and TRAIN / FIRMWARE (each one faster).
 - **A Shucker works exactly as fast as a Deckhand** (and a ShuckBot as fast as a RakeBot).
 - **One Coordinator per beach.** Expensive, a powerful upgrade: sells the whole beach's crate and
@@ -42,7 +49,8 @@ Gameplay decisions (each was an explicit request; the numbers are in "Economy" b
 - **The player can dump their bucket into a Dock Bin** for the shuckers on that beach.
 - **PERFECT streaks shuck several oysters at once** (x5 → 2 per crack ... x1000 → 128), never more
   than you carry. Shucking has satisfying feedback (sparks, glint, banner, streak track).
-- **Tabbing out does NOT pause.** It's an idle game: the crew keep earning; the mouse is released.
+- **Tabbing out does NOT pause.** The day clock and the crew keep running; the mouse is released.
+- **No offline earnings any more**: the clock only runs while you play. A saved mid-day resumes.
 - **Save slots:** Continue / Load Save / New Game from the title screen. New Game never overwrites.
 
 Working style:
@@ -65,8 +73,8 @@ Working style:
 ```sh
 G="/c/Users/gbart/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe"
 "$G" --headless --import --path .                 # must be silent (no errors/warnings)
-"$G" --headless --path . --script tests/smoke.gd > tests/out/smoke.log 2>&1   # expect "PASS — 94 checks"
-"$G" --headless --path . -- --integration > tests/out/integ.log 2>&1          # expect "PASS — 67 checks"
+"$G" --headless --path . --script tests/smoke.gd > tests/out/smoke.log 2>&1   # expect "PASS — 144 checks"
+"$G" --headless --path . -- --integration > tests/out/integ.log 2>&1          # expect "PASS — 90 checks"
 "$G" --path .                                     # play (opens on the title screen)
 ```
 
@@ -84,7 +92,8 @@ G="/c/Users/gbart/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_wi
   `"$G" --path . --resolution 1600x900 -- --fresh --demo --shot=C:/Users/gbart/shuck/tests/out/x.png`,
   then view the PNG. A normal launch shows the title screen; **any dev flag below starts an unsaved
   session straight in the game.** Flags (after `--`):
-  - `--fresh`: no save load/write; settings not persisted.
+  - `--fresh`: no save load/write; settings not persisted. Dev sessions skip dawn and start working.
+  - `--dawn`: stay at dawn (the dawn menu opens). `--report` (+ `--knees`): show a sample nightfall report.
   - `--demo`: mid-game state (4 beaches, crew, cash), skips the tutorial.
   - `--at-bench`: stand at the zone-0 shuck bench.
   - `--look=x,z,yawDeg,pitchDeg`: place the camera. Yaw 0 faces −Z (the sea), 180 faces the yard.
@@ -103,9 +112,9 @@ Autoloads (order matters; defined in `project.godot`): **Settings → Sfx → Ga
 | File | Role |
 | --- | --- |
 | `scripts/sim/catalog.gd` (`Catalog`) | **All balance numbers**: `ZONES` (8: value, hp, gate + art palette), `UPGRADES`, `CREW` (incl. robots; an entry may set `slots`), slot, training and Coordinator constants, `STREAK_TIERS`, `RANKS`, `PETS`, `RARITIES`, `CLAMS`, `EVENTS`, cost/effect formulas. `ZONE_WIDTH = 44`. |
-| `scripts/sim/empire.gd` (`Empire`) | The whole economy as a plain RefCounted (no nodes, testable headless): bag, `shuck_hit(perfect)` (streak + multi-crack), `sell()`, purchases, `hire/train`, `unit_rate`, per-beach outposts (`bins/bin_values/crates/crate_values` by zone), `assignment()` / `slots()` / `free_slots()`, `deposit_bin(zone)`, crew pipeline in `tick(dt)`, events, `offline(sec)`, pets, `reshell()`, `next_goal()`, `to_dict/from_dict` (`SAVE_VERSION = 2`, migrates the old single bin/crate). |
+| `scripts/sim/empire.gd` (`Empire`) | The whole economy as a plain RefCounted (no nodes, testable headless): bag, `shuck_hit(perfect)` (streak + multi-crack), `sell()`, purchases, `hire/train`, `unit_rate`, per-beach outposts (`bins/bin_values/crates/crate_values` by zone), `assignment()` / `slots()` / `free_slots()`, `deposit_bin(zone)`, crew pipeline in `tick(dt)`, events, pets, `reshell()`, `next_goal()`. The run: `day, phase` ("prep" dawn / "work" / "over" / "won"), `day_left`, `loan_left`, `shop_open()` (gates every purchase), `start_day()`, `end_day()` → report dict, `debt_due()/debt_short()`, `pay_loan()`, `new_run()`. Shenanigans: `hazards`, `roll_hazards()` at dawn, `hazard_mult()` (in `role_rate`), `zone_value()` (Red Tide), `flooded()`, `pay_hazard()`. Placement: `alloc`, `alloc_move/alloc_reset/idle`. `to_dict/from_dict` (`SAVE_VERSION = 3`; v2 saves load at dawn of day 1). |
 | `scripts/sim/num.gd` (`Num`) | `short/cash/rate/duration` big-number formatting (K, M, B, T, Qa…). |
-| `scripts/game/game_state.gd` (autoload **Game**) | Owns `Game.empire` and the session: `in_session` (false = title screen), `active_slot`, `continue_latest() / load_slot(n) / new_game() / delete_slot(n) / end_session()`, autosave 20 s, play time, offline earnings on load. Dev flags (`DEV_FLAGS`, `--look=`, `--menu=`, `--shot=`) make an unsaved session. Signals `changed, toast, banner, sold, pet_hatched, reshelled, zone_unlocked`. **UI/world call the `Game.*` wrappers** (`buy_upgrade, hire, train, deposit_bin, buy_lab, buy_factory, unlock_zone, reshell, hatch, toggle_pet, equip_best, fuse, do_sell`) so sounds and toasts fire. Doesn't tick while the tree is paused. |
+| `scripts/game/game_state.gd` (autoload **Game**) | Owns `Game.empire` and the session: `in_session` (false = title screen), `active_slot`, `continue_latest() / load_slot(n) / new_game() / delete_slot(n) / end_session()`, autosave 20 s, play time. Ticks the empire only in the "work" phase; on `day_over` calls `end_day` and emits `day_ended(report)`. `start_day / new_run / pay_loan / pay_hazard / alloc_move / alloc_reset / force_end_day`. Dev flags (`DEV_FLAGS`, `--look=`, `--menu=`, `--shot=`) make an unsaved session. Signals `changed, toast, banner, sold, pet_hatched, reshelled, zone_unlocked, day_started, day_ended, run_reset`. **UI/world call the `Game.*` wrappers** (`buy_upgrade, hire, train, deposit_bin, buy_lab, buy_factory, unlock_zone, reshell, hatch, toggle_pet, equip_best, fuse, do_sell`) so sounds and toasts fire. Doesn't tick while the tree is paused. |
 | `scripts/game/save_store.gd` (`SaveStore`) | Save-slot files: `user://saves/slot_N.json` = `{meta, empire}`. List (most recent first), latest, next_free, read/write/delete. `migrate_legacy()` moves the pre-slot `user://shuck_sim.json` into slot 1 once (kept as `.bak`). Pure file logic; the smoke test drives it in `user://smoke_saves`. |
 | `scripts/game/settings.gd` (autoload **Settings**) | Key bindings (`ACTIONS`, `DEFAULTS`, encoded `"k:<physical keycode>"` / `"m:<mouse button>"`), `rebind()` (steals the key from its previous owner), `reset_bindings()`, `key/keys(action)` labels, options (sensitivity, fov, invert_y, head_bob, volume, fullscreen, vsync), tutorial progress. File `user://settings.json` (shared by all save slots). Esc is fixed. |
 | `scripts/game/sfx.gd` (autoload **Sfx**) | Procedural sounds: `Sfx.play(id, db, pitch)`. ids: tick tock click crack plink thud stamp gull beep coin money fail splash drill door pop stab perfect fanfare swing. |
@@ -121,7 +130,8 @@ Autoloads (order matters; defined in `project.godot`): **Settings → Sfx → Ga
 | `scripts/world/fx.gd` | `float_text`, `burst`, `chips`, `sparks`, `fly_to`, `ring` (tween-based, self-freeing). |
 | `scripts/ui/ui_kit.gd` (`UiKit`) | Beach palette and helpers: `panel, label, title (serif), tag, button, paint, keycap, chip/set_chip, wave, bar (UiKit.Bar), draw_bar, icon (UiKit.Icon: coin/oyster/meat/pearl/shell/crew/spark, drawn in code, no emoji fonts), anchor, theme`. **Use `UiKit.anchor` for anchored controls**: setting `.position` after `set_anchors_preset` puts things off-screen. |
 | `scripts/ui/hud.gd` (`Hud`) | Crosshair + context prompt; top-left purse (cash, $/min, crew $/min, rank + progress, pearls, shells); key legend bottom-left; top-right NEXT UP + THE OPERATION (row per owned crew type: count/slots, rate; bins/crates; crew $/min); bottom belt (bucket, meat + value, PERFECT streak track); shuck meter; PERFECT edge glow; toasts, banners, zone title. Owns `tutorial`. |
-| `scripts/ui/menu_ui.gd` (`MenuUI`) | Tabbed SHOP / CREW / PETS / RE-SHELL / MAP window with cash/pearl chips. Crew rows have HIRE + TRAIN and show slots and where each type works. Rows hold refresh lambdas (no rebuild per tick). |
+| `scripts/ui/day_report.gd` (`DayReport`) | Nightfall tally (Balatro-style rows that count up), then bank left / broken knees / win. Click or Space skips; signal `continued`. Shown by main `show_report`. |
+| `scripts/ui/menu_ui.gd` (`MenuUI`) | Tabbed SHARK (dawn briefing: payment, loan, pay extra, shenanigans, START DAY) / SHOP / CREW / BEACHES (crew placement) / PETS / RE-SHELL / MAP window. `spend_buttons` are locked mid-day. At dawn it only closes by starting the day with cash/pearl chips. Crew rows have HIRE + TRAIN and show slots and where each type works. Rows hold refresh lambdas (no rebuild per tick). |
 | `scripts/ui/title_menu.gd` (`TitleMenu`) | Main menu: Continue · Load Save (slot list, two-click delete) · New Game (next free slot, restarts the tutorial) · Settings · Quit. Signals `started, quit_requested`. |
 | `scripts/ui/pause_menu.gd` (`PauseMenu`) | `PROCESS_MODE_ALWAYS`. Pages main / howto / controls (rebind capture, Esc cancels) / settings. Signals `resumed, quit_requested, main_menu_requested, tutorial_replay, tutorial_skip`. |
 | `scripts/ui/settings_page.gd` (`SettingsPage`) | Settings rows shared by the title and pause menus: Audio (master volume), Video (fullscreen, VSync, FOV, head bob), Mouse (sensitivity, invert Y). On/Off pills, because stock CheckBoxes are invisible on dark panels. Deeper audio/video options are planned. |
@@ -146,17 +156,21 @@ market cart (41, 14). HQ booths at z ≈ 19–20 in zone 0. Spawn (x0+9.5, 2.5) 
 | Bucket | `6 + 3L + 0.5·L^1.5` (Lv 30: 178). It used to grow 1.32^L, which broke the game. Cost ×1.6. |
 | Other tools | Quality +15%/level (×2.0 cost), Sneakers +0.8 speed (×2.4), Pearl Luck +1% (×2.4), Tide Magnet radius 3 + 0.6L (×3.0), Warehouse storage 60·1.55^L per beach. |
 | Crew rates | Deckhand 0.35/s raked, Shucker 0.35/s shucked (equal on purpose), Coordinator 6/s sold, RakeBot = ShuckBot 8/s, Sell Drone 15/s. Hire costs ×1.19 (robots ×1.22). |
-| Beach slots | People 4 + 2·zone per type, robots 2 + zone; Coordinators exactly 1 (`"slots": 1`). `assignment()` fills the Shallows first, then up the coast; leftovers from old saves go to the best beach. |
+| Beach slots | People 4 + 2·zone per type, robots 2 + zone; Coordinators exactly 1 (`"slots": 1`). `assignment()` uses your dawn placement, otherwise fills the best beach first, then down the coast. |
+| Loan shark | Day = 240 s. Payment `debt(1) = `, each day × (1.18 + 0.75·e^(−(d−1)/25)): ~.3K day 10, ~K day 20, ~M day 30, ~B day 50. Loan T (nightly payments alone clear it on day 65). Shenanigans from day 3: chance 35% + 4%/day (max 90%), up to 1 / 2 / 3 at once (days <10 / <20 / later). Strike / rust fix = 25% of that night's base payment. Gulls take 2% of each crate per second; hangover = crew 40% for the first third of the day; wedding = payment ×1.35. |
 | Coordinators | Base $6,000, ×3.5 each. Each gives ALL crew +50% speed (`COORDINATOR_BOOST`). |
 | Training | +25% speed per level, cost = hire base × 30 × 3^level, max 40. Re-Shell resets it. |
-| Crew pipeline | Per beach (`Empire.tick`): catch → its Dock Bin → shuck → its Meat Crate → sell, at that beach's value. The bin tracks value, so a bucket dumped from a better beach keeps its worth. Your sell dock empties every crate. Offline: half speed, up to 8 h. |
+| Crew pipeline | Per beach (`Empire.tick`): catch → its Dock Bin → shuck → its Meat Crate → sell, at that beach's value. The bin tracks value, so a bucket dumped from a better beach keeps its worth. Your sell dock empties every crate. Only runs during the "work" phase (no offline progress). |
 | PERFECT streak | `Empire.perfect_streak` (session only). x5 → 2 per crack, x10 → 4, x50 → 8, x100 → 16, x200 → 32, x500 → 64, x1000 → 128 (`STREAK_TIERS`), capped by what you carry. Pearl rolls capped at 8 per crack. A miss resets it. |
 | `cash_mult` | quality × (1 + 0.5·shells) × pet_mult × (2 during Golden Tide). |
 | Re-Shell | Costs 150M × 6^shells earned this run. Keeps pets, pearls, shells and `total_earned` (rank); resets everything else. `Game.reshell` → main `_rebuild()`. |
 
-**Pacing** (the bot clicks 5/s; a person is roughly 2× slower): first Deckhand ~9 min, Rocky Point
-~10 min, first Coordinator ~35 min, Lab ~1h15, first Re-Shell ~1h45. Smoke-test bounds: Rocky Point
-and first crew both 6–20 min, lab < 2.5 h, Re-Shell < 4 h. When retuning, change `catalog.gd` and rerun
+**Pacing** (the bot clicks 5/s, pays strikes/rust, never places crew, keeps half of tonight's payment
+back): Rocky Point day 3, first Deckhand day 4, Coordinator day ~11, Lab day ~19, 6th beach day ~26.
+It hits a wall around days 46–59 (7 beaches full, ~B/day, can't afford Golden Atoll) and loses;
+reaching the Atoll in time is what wins (an earlier tuning where it did won on day 69). Smoke bounds:
+every bot run survives 30+ days, no win before day 56, first hire and Rocky Point by day 8, a
+half-speed player covers day 1 easily. When retuning, change `catalog.gd` and rerun
 the smoke test a couple of times (the bot is random). Earlier traps: Coordinators at +10% each were
 quietly carrying the late game; capping them at one per beach needed the +50% boost and ×3.5 cost
 growth to keep pace.
@@ -183,10 +197,13 @@ growth to keep pace.
 
 - Not hand-playtested with a real mouse yet (verified by tests, screenshots and a real-window
   alt-tab repro). Alt-tab is verified windowed only, not fullscreen.
-- Late game may now be too fast: with tools pricier, the bot spends on crew/training and reaches all
-  8 beaches with ~$1.8B/s income after 6 h. Watch this if the user reports it.
+- Loan shark balance is tuned against the bot only. Mid-game (days 10–30) the payment is still only
+  ~1–5% of the bot's income; it bites from ~day 35. Not hand-playtested.
+- Shenanigans have no crew animation (strikers / flooded crew still walk their loops); King Tide does
+  flood the beds visually. Night darkening was checked only through the report screenshot backdrop.
 - Each beach shows at most `MAX_SHOWN` workers per type; real counts are in the CREW menu and HUD.
 - Settings (keys, volume, video) are global, not per save slot.
 - Possible follow-ups: proper sounds and music, more pet models/animations, gamepad bindings
   (Settings only encodes key and mouse), deeper audio/video settings, a Steam build.
-- Removed for good: co-op/netcode, badges, cosmetics, relics, tides, chaos, tickets, bosses, shifts.
+- Removed for good: co-op/netcode, badges, cosmetics, relics, chaos, tickets, bosses, shifts. (The old
+  "tides" system is gone; King Tide is a new, unrelated shenanigan.)

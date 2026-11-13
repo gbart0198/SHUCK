@@ -44,6 +44,13 @@ var cash_pulse := 0.0
 var last_zone := -1
 var zone_t := 0.0
 var font: Font
+var shark_panel: PanelContainer
+var day_lbl: Label
+var clock_lbl: Label
+var day_bar: UiKit.Bar
+var due_lbl: Label
+var togo_lbl: Label
+var hazard_lbl: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -51,6 +58,7 @@ func _ready() -> void:
 	theme = UiKit.theme()
 	font = UiKit.font()
 	_build_stats()
+	_build_shark()
 	_build_legend()
 	_build_goal()
 	_build_bottom()
@@ -63,6 +71,75 @@ func _ready() -> void:
 	Game.sold.connect(func(_v: float) -> void: cash_pulse = 1.0)
 	Settings.bindings_changed.connect(_fill_legend)
 	shown_cash = Game.empire.cash
+
+## Top-centre: the day, the clock, and what the shark wants tonight (and how far you are from it).
+func _build_shark() -> void:
+	shark_panel = UiKit.panel(UiKit.HUD_BG, UiKit.RED.darkened(0.45))
+	shark_panel.custom_minimum_size = Vector2(460, 0)
+	UiKit.anchor(shark_panel, Control.PRESET_CENTER_TOP, Vector2(-230, 16))
+	shark_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shark_panel)
+	var v := UiKit.vbox(3)
+	shark_panel.add_child(v)
+	var top := UiKit.hbox(8)
+	v.add_child(top)
+	day_lbl = UiKit.tag("", UiKit.SAND, 16)
+	day_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(day_lbl)
+	top.add_child(UiKit.spacer())
+	clock_lbl = UiKit.title("", 30, UiKit.CREAM)
+	top.add_child(clock_lbl)
+	day_bar = UiKit.bar(UiKit.SAND, 6)
+	v.add_child(day_bar)
+	var mid := UiKit.hbox(8)
+	v.add_child(mid)
+	due_lbl = UiKit.label("", 17, UiKit.CREAM)
+	mid.add_child(due_lbl)
+	mid.add_child(UiKit.spacer())
+	togo_lbl = UiKit.title("", 20, UiKit.RED)
+	mid.add_child(togo_lbl)
+	hazard_lbl = UiKit.label("", 14, UiKit.ORANGE)
+	hazard_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hazard_lbl.custom_minimum_size = Vector2(430, 0)
+	v.add_child(hazard_lbl)
+
+func _update_shark(e: Empire) -> void:
+	var left := e.day_left
+	var m := int(ceil(left)) / 60
+	var s := int(ceil(left)) % 60
+	match e.phase:
+		"prep":
+			day_lbl.text = "DAWN  ·  DAY %d" % e.day
+			clock_lbl.text = "%d:%02d" % [int(Catalog.DAY_SECONDS) / 60, int(Catalog.DAY_SECONDS) % 60]
+		"work":
+			day_lbl.text = "DAY %d  ·  %s" % [e.day, "NIGHTFALL SOON" if left < 30.0 else ("EVENING" if left < Catalog.DAY_SECONDS * 0.5 else "WORKING")]
+			clock_lbl.text = "%d:%02d" % [m, s]
+		_:
+			day_lbl.text = "NIGHT"
+			clock_lbl.text = "0:00"
+	var hurry := e.phase == "work" and left < 30.0
+	var pulse := 0.5 + 0.5 * absf(sin(Time.get_ticks_msec() * 0.008))
+	clock_lbl.add_theme_color_override("font_color", UiKit.CREAM.lerp(UiKit.RED, pulse) if hurry else UiKit.CREAM)
+	day_bar.set_value(clampf(left / Catalog.DAY_SECONDS, 0.0, 1.0))
+	due_lbl.text = "Tonight the shark wants %s" % Num.cash(e.debt_due())
+	var short := e.debt_short()
+	if short > 0.0:
+		togo_lbl.text = "%s to go" % Num.cash(short)
+		togo_lbl.add_theme_color_override("font_color", UiKit.RED.lerp(UiKit.CREAM, 0.0 if not hurry else pulse * 0.5))
+	else:
+		togo_lbl.text = "COVERED"
+		togo_lbl.add_theme_color_override("font_color", UiKit.GREEN)
+	var parts: Array[String] = []
+	for h in e.hazards:
+		var d := Catalog.hazard(str(h.id))
+		var where := ""
+		if int(h.zone) >= 0:
+			where = " (%s)" % Catalog.zone(int(h.zone)).name
+		elif str(h.crew) != "":
+			where = " (%ss)" % Catalog.crew(str(h.crew)).name
+		parts.append(str(d.name).capitalize() + where + (" sorted" if bool(h.get("paid", false)) else ""))
+	hazard_lbl.text = ("Today: " + "  ·  ".join(parts)) if not parts.is_empty() else ""
+	hazard_lbl.visible = not parts.is_empty()
 
 ## Top-left purse: cash, cash per minute, rank + progress to the next, pearls and Golden Shells.
 func _build_stats() -> void:
@@ -249,13 +326,13 @@ func _build_bottom() -> void:
 func _build_center() -> void:
 	banner_box = UiKit.vbox(0)
 	banner_box.custom_minimum_size = Vector2(1000, 0)
-	UiKit.anchor(banner_box, Control.PRESET_CENTER_TOP, Vector2(-500, 140))
+	UiKit.anchor(banner_box, Control.PRESET_CENTER_TOP, Vector2(-500, 230))
 	banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_box.z_index = 100
 	add_child(banner_box)
 	event_lbl = UiKit.label("", 20, UiKit.GOLD)
 	event_lbl.custom_minimum_size = Vector2(800, 0)
-	UiKit.anchor(event_lbl, Control.PRESET_CENTER_TOP, Vector2(-400, 24))
+	UiKit.anchor(event_lbl, Control.PRESET_CENTER_TOP, Vector2(-400, 150))
 	event_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(event_lbl)
 	zone_lbl = UiKit.title("", 52, UiKit.CREAM)
@@ -331,8 +408,10 @@ func _prompt() -> String:
 			"sell":
 				return "Selling..." if e.meat_count > 0 or e.crate_total() > 0.5 else "Sell dock: shuck oysters to have meat to sell"
 			"shop", "crew", "pets", "reshell":
-				return "[%s] %s" % [use, st.title]
+				return "[%s] %s%s" % [use, st.title, "" if e.shop_open() else "  ·  look only, shops open at dawn"]
 			"gate":
+				if not e.can_enter(st.zone_i) and st.zone_i == e.zones_unlocked and not e.shop_open():
+					return "Gate to %s: %s  ·  gates only open at dawn" % [Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
 				if not e.can_enter(st.zone_i) and st.zone_i == e.zones_unlocked:
 					return "[%s] Open the gate to %s for %s" % [use, Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
 	if avatar.hovered is OysterPickup:
@@ -343,6 +422,7 @@ func _prompt() -> String:
 
 func _process(dt: float) -> void:
 	var e := Game.empire
+	_update_shark(e)
 	shown_cash = lerpf(shown_cash, e.cash, clampf(dt * 10.0, 0.0, 1.0))
 	if absf(shown_cash - e.cash) < 0.5:
 		shown_cash = e.cash

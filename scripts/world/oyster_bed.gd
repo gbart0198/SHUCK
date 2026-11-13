@@ -12,6 +12,7 @@ var slots := 14
 var spots: Array[Vector3] = []
 var live: Array = []        # OysterPickup or null per slot
 var timers: Array[float] = []
+var flood: MeshInstance3D     # King Tide: the bed sits under a sheet of seawater
 
 func setup(z: int, area: Vector2, count: int) -> void:
 	zone_i = z
@@ -32,6 +33,16 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	var frenzy := Game.empire != null and Game.empire.event_id == "frenzy"
+	var flooded := Game.empire != null and Game.empire.flooded(zone_i)
+	_show_flood(flooded, dt)
+	if flooded:
+		# the tide washes the bed out: nothing to rake here today
+		for i in slots:
+			if live[i] != null and is_instance_valid(live[i]):
+				(live[i] as Node).queue_free()
+			live[i] = null
+			timers[i] = randf_range(0.5, RESPAWN)
+		return
 	for i in slots:
 		if live[i] != null and is_instance_valid(live[i]):
 			continue
@@ -50,6 +61,22 @@ func _spawn(i: int) -> void:
 		oyster_raked.emit(p))
 	add_child(o)
 	live[i] = o
+
+func _show_flood(on: bool, dt: float) -> void:
+	if flood == null:
+		if not on:
+			return
+		flood = MeshFactory.box(Vector3(size.x + 6.0, 0.08, size.y + 4.0), Color(0.18, 0.34, 0.42))
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.16, 0.32, 0.4, 0.82)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 0.15
+		flood.material_override = mat
+		flood.position = Vector3(0, -0.2, 0)
+		add_child(flood)
+	var target := 0.45 if on else -0.3
+	flood.position.y = move_toward(flood.position.y, target, dt * 0.5)
+	flood.visible = flood.position.y > -0.25
 
 func oysters() -> Array:
 	var out := []
