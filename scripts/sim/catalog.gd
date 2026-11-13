@@ -88,14 +88,12 @@ const TRAIN_STEP := 0.25   # +25% speed per level
 # ------------------------------------------------------------------ the loan shark (day cycle)
 ## Every day is a fixed stretch of work time. At nightfall the shark takes what he's owed out of
 ## your bank. Short = the run is over. What's left is yours to spend at dawn (the ONLY time the
-## shops, the hiring hall and the gates are open). Each night's payment grows by a factor that starts
-## steep (early income snowballs fast) and eases toward DEBT_GROWTH_LATE:
-##   debt(1) = DEBT_BASE,  debt(d+1) = debt(d) * (DEBT_GROWTH_LATE + DEBT_GROWTH_EARLY * e^(-(d-1)/DEBT_EASE))
+## shops, the hiring hall and the gates are open). debt(1) = DEBT_BASE; each night after that the
+## payment grows by the factor for that stretch of days (DEBT_GROWTH: [up to day, factor]). It follows
+## the income curve: gentle while you rake by hand, steep while the crew snowball, easing late.
 const DAY_SECONDS := 240.0
-const DEBT_BASE := 15.0
-const DEBT_GROWTH_LATE := 1.18
-const DEBT_GROWTH_EARLY := 0.75
-const DEBT_EASE := 25.0
+const DEBT_BASE := 100.0
+const DEBT_GROWTH := [[7, 1.4], [25, 1.75], [40, 1.45], [9999, 1.25]]
 ## The whole loan. Every nightly payment comes off it, and you can pay extra at dawn. Clear it and
 ## you're free: that's the win. $1T: the top of what one run can earn. With all 8 beaches a strong run
 ## pays it off around day 60-65; a greedy bot that never reaches Golden Atoll hits the wall first.
@@ -280,8 +278,11 @@ static func hazard_max(day: int) -> int:
 
 static func debt(day: int) -> float:
 	var v := DEBT_BASE
-	for i in maxi(1, day) - 1:
-		v *= DEBT_GROWTH_LATE + DEBT_GROWTH_EARLY * exp(-float(i) / DEBT_EASE)
+	for d in range(2, maxi(1, day) + 1):
+		for g in DEBT_GROWTH:
+			if d <= int(g[0]):
+				v *= float(g[1])
+				break
 	return floor(v)
 
 static func reshell_cost(rebirths: int) -> float:

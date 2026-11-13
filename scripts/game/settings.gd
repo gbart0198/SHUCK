@@ -22,6 +22,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": "menu_pets", "label": "Open Pets"},
 	{"id": "menu_reshell", "label": "Open Re-Shell"},
 	{"id": "menu_map", "label": "Open Map"},
+	{"id": "end_day", "label": "Call it a day (hold)"},
 ]
 
 ## Defaults: "k:<physical keycode>" or "m:<mouse button index>".
@@ -39,6 +40,7 @@ const DEFAULTS := {
 	"menu_pets": ["k:%d" % KEY_P],
 	"menu_reshell": ["k:%d" % KEY_R],
 	"menu_map": ["k:%d" % KEY_M],
+	"end_day": ["k:%d" % KEY_N],
 }
 
 var bindings: Dictionary = {}

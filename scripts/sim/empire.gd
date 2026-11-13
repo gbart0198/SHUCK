@@ -58,6 +58,7 @@ var loan_left := Catalog.LOAN_TOTAL
 var day_hand := 0.0          # earned today by you (your meat at the sell dock)
 var day_crew := 0.0          # earned today by the crew (crates, however they got sold)
 var day_stolen := 0.0        # base value the gulls ran off with today
+var day_gamble := 0.0       # won (+) or lost (-) at Old Gus's table today
 var best_day := 0            # longest run ever (kept across runs)
 var runs := 1
 var wins := 0
@@ -763,7 +764,43 @@ func start_day() -> bool:
 	day_hand = 0.0
 	day_crew = 0.0
 	day_stolen = 0.0
+	day_gamble = 0.0
 	return true
+
+# ================================================================ Old Gus's table
+## Today's haul: everything you and the crew brought in today. You can bet up to all of it at once
+## (and never more than you actually have). Only while the day runs.
+func gamble_haul() -> float:
+	return day_hand + day_crew
+
+func gamble_max() -> float:
+	if phase != "work":
+		return 0.0
+	return floor(maxf(0.0, minf(cash, gamble_haul())))
+
+## A round at the table settled: + you won, - you lost.
+func gamble_settle(delta: float) -> void:
+	cash = maxf(0.0, cash + delta)
+	day_gamble += delta
+	stats["gambles"] = int(stats.get("gambles", 0)) + 1
+	if delta > 0.0:
+		stats["gamble_wins"] = int(stats.get("gamble_wins", 0)) + 1
+
+## Call it a day early (only once tonight's payment is covered): the crew work out the rest of the
+## clock on their own (your hands are done), then it's nightfall. Returns the seconds skipped.
+func can_skip_day() -> bool:
+	return phase == "work" and debt_short() <= 0.0
+
+func fast_forward() -> float:
+	if not can_skip_day():
+		return 0.0
+	var skipped := day_left
+	var guard := 0
+	while day_left > 0.0 and guard < 10000:
+		guard += 1
+		tick(minf(1.0, day_left))
+	day_left = 0.0
+	return skipped
 
 ## Dawn only: pay extra off the loan. Clearing it wins the game.
 func pay_loan(amount: float) -> float:
@@ -788,7 +825,7 @@ func _win() -> void:
 ## {day, hand, crew, stolen, earned, bank_before, due, paid, bank_after, loan_left, next_due, over, won, hazards}
 func end_day() -> Dictionary:
 	var due := debt_due()
-	var rep := {"day": day, "hand": day_hand, "crew": day_crew, "stolen": day_stolen * cash_mult(), "earned": day_hand + day_crew,
+	var rep := {"day": day, "hand": day_hand, "crew": day_crew, "stolen": day_stolen * cash_mult(), "gamble": day_gamble, "earned": day_hand + day_crew,
 		"bank_before": cash, "due": due, "paid": cash >= due, "over": false, "won": false, "hazards": hazards.duplicate(true)}
 	if cash >= due:
 		cash -= due
@@ -1030,7 +1067,7 @@ func to_dict() -> Dictionary:
 		"bins": bins.duplicate(), "bin_values": bin_values.duplicate(), "crates": crates.duplicate(), "crate_values": crate_values.duplicate(),
 		"pets": pets.duplicate(), "equipped": equipped.duplicate(),
 		"stats": stats.duplicate(), "last_seen": last_seen,
-		"day": day, "phase": phase, "day_left": day_left, "loan_left": loan_left, "day_hand": day_hand, "day_crew": day_crew,
+		"day": day, "phase": phase, "day_left": day_left, "loan_left": loan_left, "day_hand": day_hand, "day_crew": day_crew, "day_gamble": day_gamble,
 		"best_day": best_day, "runs": runs, "wins": wins, "hazards": hazards.duplicate(true), "alloc": alloc.duplicate(true),
 	}
 
@@ -1078,6 +1115,7 @@ static func from_dict(d: Dictionary) -> Empire:
 	e.loan_left = float(d.get("loan_left", Catalog.LOAN_TOTAL))
 	e.day_hand = float(d.get("day_hand", 0.0))
 	e.day_crew = float(d.get("day_crew", 0.0))
+	e.day_gamble = float(d.get("day_gamble", 0.0))
 	e.best_day = int(d.get("best_day", 0))
 	e.runs = maxi(1, int(d.get("runs", 1)))
 	e.wins = int(d.get("wins", 0))

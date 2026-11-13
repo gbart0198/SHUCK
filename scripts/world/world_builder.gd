@@ -393,6 +393,15 @@ static func _hub(root: Node3D, refs: Dictionary) -> void:
 	refs["shrine"] = big
 	_bob(big, 0.25, 2.6)
 	_bob(egg, 0.15, 1.9)
+	# Old Gus's table: gamble today's haul (dice, War)
+	var gt := GambleTable.new()
+	gt.position = Vector3(21.5, 0, 13.0)
+	hub.add_child(gt)
+	refs["gamble"] = gt
+	var gst := Station.new().setup("gamble", 0, 2.3, "Old Gus: games of chance", Vector3(2.2, 1.6, 1.6))
+	gst.position = gt.position
+	hub.add_child(gst)
+	refs.stations.append(gst)
 	# the Muddy Shallows crew outpost is built by _crew_yard like every other beach
 
 ## Every beach has a crew outpost behind the boardwalk: Dock Bin, crew shuck bench, Meat Crate

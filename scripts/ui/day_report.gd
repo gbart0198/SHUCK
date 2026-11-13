@@ -36,7 +36,7 @@ func _ready() -> void:
 	add_child(win)
 	var v := UiKit.vbox(6)
 	win.add_child(v)
-	var head := UiKit.tag("NIGHTFALL  ·  DAY %d" % int(report.get("day", 1)), UiKit.SAND, 16)
+	var head := UiKit.tag(("NIGHTFALL  ·  DAY %d" % int(report.get("day", 1))) + (("  ·  CALLED IT %s EARLY" % Num.duration(float(report.get("skipped", 0.0)))) if float(report.get("skipped", 0.0)) >= 1.0 else ""), UiKit.SAND, 16)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(head)
 	var t := UiKit.title(_headline(), 40, UiKit.RED if over else (UiKit.GOLD if won else UiKit.CREAM))
@@ -67,6 +67,9 @@ func _ready() -> void:
 	]
 	if float(report.get("stolen", 0.0)) >= 1.0:
 		_queue.append(["Carried off by gulls", float(report.get("stolen", 0.0)), UiKit.MUTED, "-"])
+	var gam := float(report.get("gamble", 0.0))
+	if absf(gam) >= 1.0:
+		_queue.append(["At Old Gus's table", absf(gam), UiKit.GREEN if gam > 0.0 else UiKit.RED, "+" if gam > 0.0 else "-"])
 	_queue.append(["Earned today", float(report.get("earned", 0.0)), UiKit.GREEN, "+"])
 	_queue.append(["In the bank at nightfall", float(report.get("bank_before", 0.0)), UiKit.SAND, ""])
 	_queue.append(["The shark's cut", float(report.get("due", 0.0)), UiKit.RED, "-"])

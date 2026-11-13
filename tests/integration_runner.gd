@@ -31,13 +31,14 @@ func run(main: Node) -> int:
 	check(kinds.has("shop") and kinds.has("crew") and kinds.has("pets") and kinds.has("reshell"), "HQ booths exist")
 	check(get_tree().get_nodes_in_group("oysters").size() >= 30, "oyster beds are growing (%d)" % get_tree().get_nodes_in_group("oysters").size())
 	check(main.refs.gates.size() == 7, "all gates closed on a fresh save")
-	# --- a run opens at dawn; the menu only closes by starting the day
-	check(e.phase == "prep" and e.day == 1 and main.menu != null and main.menu.tab == "shark", "a new run opens at dawn on THE SHARK")
-	main.close_menu()
-	check(main.menu != null, "the dawn menu won't close without starting the day")
+	# --- a run opens on the dawn screen; the HUD hides until the day starts
+	check(e.phase == "prep" and e.day == 1 and main.dawn != null and main.dawn.is_inside_tree(), "a new run opens on the dawn screen")
+	check(not main.hud.visible and not av.input_enabled, "the HUD and the fisherman wait at dawn")
+	main.open_menu("shop")
+	check(main.menu == null, "booth menus stay shut while the dawn screen is up")
 	check(Game.start_day() and e.phase == "work", "START DAY")
 	await frames(3)
-	check(main.menu == null and av.input_enabled, "starting the day closes the dawn menu")
+	check(main.dawn == null and main.hud.visible and av.input_enabled, "starting the day closes the dawn screen")
 	var left0 := e.day_left
 	await frames(10)
 	check(e.day_left < left0, "the day clock runs")
@@ -240,11 +241,21 @@ func run(main: Node) -> int:
 	check(Game.alloc_move("deckhand", 0, 1) and int(e.assignment()["deckhand"][0]) == shal + 1, "place a deckhand on the Shallows at dawn")
 	await frames(3)
 	check(main.crew_yard.shown_at("deckhand", 0) == mini(shal + 1, CrewYard.MAX_SHOWN.deckhand), "the placement shows on the beach")
-	for tab in ["beaches", "shark"]:
-		main.open_menu(tab)
+	main.open_prep()
+	await frames(2)
+	for tab in ["gear", "crew", "beaches", "pets"]:
+		main.dawn.show_tab(tab)
 		await frames(2)
-		check(main.menu != null and main.menu.tab == tab and main.menu.list.get_child_count() > 0, "dawn tab %s renders" % tab)
-	check(Game.start_day() and main.menu == null and main.avatar.input_enabled, "START DAY from the dawn menu")
+		check(main.dawn.tab == tab and main.dawn.grid.get_child_count() > 0, "dawn tab %s shows cards" % tab)
+	var lv_rake := e.level("rake")
+	main.dawn.show_tab("gear")
+	await frames(2)
+	e.cash += e.upgrade_cost("rake")
+	(main.dawn.grid.get_child(0).find_children("*", "Button", true, false)[0] as Button).pressed.emit()
+	check(e.level("rake") == lv_rake + 1, "clicking a card's price tag buys it")
+	main.dawn.start_day.emit()
+	await frames(2)
+	check(e.phase == "work" and main.dawn == null and main.avatar.input_enabled, "START DAY from the dawn screen")
 	check(not Game.alloc_move("deckhand", 0, 1), "crew can't be moved mid-day")
 	var day0 := e.day
 	e.cash = e.debt_due() + 500.0
@@ -255,7 +266,20 @@ func run(main: Node) -> int:
 	main.report._finish_now()
 	main.report._continue()
 	await frames(3)
-	check(main.report == null and main.menu != null and main.menu.tab == "shark", "after the report: dawn")
+	check(main.report == null and main.dawn != null, "after the report: dawn")
+	# --- call it a day early: refused while short, fast-forwards the crew once covered
+	main.dawn.start_day.emit()
+	await frames(2)
+	e.cash = 0.0
+	check(not Game.skip_day() and e.phase == "work", "can't call it a day while short")
+	e.cash = e.debt_due() + 50.0
+	var d1 := e.day
+	var life1 := e.lifetime
+	check(Game.skip_day() and e.day == d1 + 1 and main.report != null and float(main.report.report.get("skipped", 0.0)) > 100.0, "covered: hold to skip, the crew finish the clock (%ss)" % str(int(float(main.report.report.get("skipped", 0.0)))))
+	check(e.lifetime > life1, "the crew earned through the skipped time")
+	main.report._finish_now()
+	main.report._continue()
+	await frames(3)
 	e.hazards = [{"id": "tide", "zone": 1, "crew": "", "paid": false}]
 	check(Game.start_day(), "start a flooded day")
 	await frames(20)
@@ -272,9 +296,56 @@ func run(main: Node) -> int:
 	main.report._continue()
 	await frames(8)
 	check(e.phase == "prep" and e.day == 1 and e.zones_unlocked == 1 and e.crew.is_empty(), "a new run starts on day 1")
-	check(main.refs.gates.size() == 7 and main.menu != null, "the coast resets and dawn opens")
+	check(main.refs.gates.size() == 7 and main.dawn != null, "the coast resets and dawn opens")
 	check(is_instance_valid(main.avatar) and main.avatar.pets.size() == 1, "pets survive broken knees")
+	# --- Old Gus's table: sit down, shoot dice, play War, see it on the table
+	main.dawn.start_day.emit()
+	await frames(2)
+	var gt: GambleTable = main.refs.get("gamble", null)
+	var gst := _station("gamble", 0)
+	check(gt != null and gst != null, "Old Gus's table stands at HQ")
+	e.day_hand = 1000.0
+	e.cash = 1000.0
+	main.avatar.global_position = gst.global_position + Vector3(0, 0.5, -1.6)
+	await frames(4)
+	check(main.avatar.station == gst, "standing at Gus's table registers")
+	main.avatar.use()
+	await frames(3)
+	check(main.gamble != null and not main.avatar.input_enabled and not main.avatar.hands.layer.visible, "E sits you down at the table")
+	var gu: GambleUI = main.gamble
+	gu.set_share(1.0)
+	var cash_g := e.cash
+	await gu.play("shoot")
+	check(gt.dice.size() == 2 and gt.dice.all(func(d: Node3D) -> bool: return d.visible), "the dice are thrown on the felt")
+	var faces := [GambleTable.face_showing(gt.dice[0]), GambleTable.face_showing(gt.dice[1])]
+	check(faces == gu.last.dice, "the dice land showing the roll %s (%s)" % [str(gu.last.dice), str(faces)])
+	if gu.game.busy:
+		check(e.cash == cash_g, "a point is set: nothing settles yet")
+		gu.leave()
+		await frames(2)
+		check(is_equal_approx(e.cash, cash_g - 1000.0) and main.gamble == null, "leaving on a point forfeits the bet")
+	else:
+		check(absf(absf(e.cash - cash_g) - 1000.0) < 0.5, "the roll settled the bet even money (%s)" % Num.cash(e.cash - cash_g))
+		gu.leave()
+		await frames(2)
+	check(main.gamble == null and main.avatar.input_enabled and main.avatar.hands.layer.visible, "leaving the table hands control back")
+	e.day_hand = 1000.0
+	e.cash = 5000.0
+	main.open_gamble()
+	await frames(2)
+	gu = main.gamble
+	gu.pick_game("war")
+	await gu.play("deal")
+	check(gt.cards.size() == 2 and absf(gt.cards[0].position.y - GambleTable.TOP_Y) < 0.1, "War: two cards dealt onto the felt")
+	check(absf(gt.cards[0].rotation.z) < 0.01, "and turned face up")
+	if gu.game.busy:
+		await gu.play("war")
+		check(gt.cards.size() == 7, "going to war burns three and deals two more")
+	check(not gu.game.busy and e.day_gamble != 0.0, "the War round settled (%s today)" % Num.cash(e.day_gamble))
+	gu.leave()
+	await frames(2)
 	# --- re-shell rebuilds the world
+	e.phase = "prep"    # the Pearl Merchant only deals at dawn
 	e._earn(e.reshell_cost())
 	check(Game.reshell(), "Re-Shell")
 	await get_tree().create_timer(1.6).timeout

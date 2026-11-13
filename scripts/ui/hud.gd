@@ -51,6 +51,10 @@ var day_bar: UiKit.Bar
 var due_lbl: Label
 var togo_lbl: Label
 var hazard_lbl: Label
+var skip_lbl: Label
+var skip_bar: UiKit.Bar
+var skip_hold := 0.0
+const SKIP_HOLD := 1.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -71,6 +75,14 @@ func _ready() -> void:
 	Game.sold.connect(func(_v: float) -> void: cash_pulse = 1.0)
 	Settings.bindings_changed.connect(_fill_legend)
 	shown_cash = Game.empire.cash
+
+## At Old Gus's table: only the day panel, toasts and banners stay up (the table needs the room).
+func minimal(on: bool) -> void:
+	for c in get_children():
+		if c is Control and c != shark_panel and c != toasts and c != banner_box and c != tutorial:
+			(c as Control).visible = not on
+	if not on:
+		tutorial.visible = true
 
 ## Top-centre: the day, the clock, and what the shark wants tonight (and how far you are from it).
 func _build_shark() -> void:
@@ -98,10 +110,29 @@ func _build_shark() -> void:
 	mid.add_child(UiKit.spacer())
 	togo_lbl = UiKit.title("", 20, UiKit.RED)
 	mid.add_child(togo_lbl)
+	skip_lbl = UiKit.label("", 14, UiKit.GREEN)
+	v.add_child(skip_lbl)
+	skip_bar = UiKit.bar(UiKit.GREEN, 4)
+	v.add_child(skip_bar)
 	hazard_lbl = UiKit.label("", 14, UiKit.ORANGE)
 	hazard_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hazard_lbl.custom_minimum_size = Vector2(430, 0)
 	v.add_child(hazard_lbl)
+
+func _skip_input(e: Empire, dt: float) -> void:
+	var held := avatar != null and avatar.input_enabled and e.phase == "work" and InputMap.has_action("end_day") and Input.is_action_pressed("end_day")
+	if not held:
+		skip_hold = 0.0
+		return
+	if not e.can_skip_day():
+		if skip_hold == 0.0:
+			Game.skip_day()     # says why not
+		skip_hold = 0.001
+		return
+	skip_hold += dt
+	if skip_hold >= SKIP_HOLD:
+		skip_hold = 0.0
+		Game.skip_day()
 
 func _update_shark(e: Empire) -> void:
 	var left := e.day_left
@@ -138,6 +169,13 @@ func _update_shark(e: Empire) -> void:
 		elif str(h.crew) != "":
 			where = " (%ss)" % Catalog.crew(str(h.crew)).name
 		parts.append(str(d.name).capitalize() + where + (" sorted" if bool(h.get("paid", false)) else ""))
+	# hold-to-skip: covered → call it a day, the crew finish the clock
+	var can_skip := e.can_skip_day()
+	skip_lbl.visible = can_skip
+	skip_bar.visible = can_skip and skip_hold > 0.0
+	if can_skip:
+		skip_lbl.text = "Hold [%s] to call it a day. The crew work out the rest of the clock." % Settings.key("end_day")
+		skip_bar.set_value(skip_hold / SKIP_HOLD)
 	hazard_lbl.text = ("Today: " + "  ·  ".join(parts)) if not parts.is_empty() else ""
 	hazard_lbl.visible = not parts.is_empty()
 
@@ -409,6 +447,10 @@ func _prompt() -> String:
 				return "Selling..." if e.meat_count > 0 or e.crate_total() > 0.5 else "Sell dock: shuck oysters to have meat to sell"
 			"shop", "crew", "pets", "reshell":
 				return "[%s] %s%s" % [use, st.title, "" if e.shop_open() else "  ·  look only, shops open at dawn"]
+			"gamble":
+				if e.gamble_max() < 1.0:
+					return "Old Gus: \"No haul, no game. Go rake.\""
+				return "[%s] Sit down with Old Gus  ·  bet up to %s of today's haul" % [use, Num.cash(e.gamble_max())]
 			"gate":
 				if not e.can_enter(st.zone_i) and st.zone_i == e.zones_unlocked and not e.shop_open():
 					return "Gate to %s: %s  ·  gates only open at dawn" % [Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
@@ -423,6 +465,7 @@ func _prompt() -> String:
 func _process(dt: float) -> void:
 	var e := Game.empire
 	_update_shark(e)
+	_skip_input(e, dt)
 	shown_cash = lerpf(shown_cash, e.cash, clampf(dt * 10.0, 0.0, 1.0))
 	if absf(shown_cash - e.cash) < 0.5:
 		shown_cash = e.cash

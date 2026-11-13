@@ -11,11 +11,13 @@ signal reshelled
 signal zone_unlocked(i: int)
 signal day_started
 signal day_ended(report: Dictionary)
+signal day_ending     # just before the shark settles (an unfinished bet gets forfeited)
 signal run_reset
 
 const AUTOSAVE := 20.0
 ## Flags that start a throwaway dev session straight into the game (no title screen, no saving).
 const DEV_FLAGS := ["--fresh", "--integration", "--demo", "--at-bench", "--pause", "--dawn", "--report"]
+## also any --look= --menu= --shot= --gamble= flag
 
 var empire: Empire
 var store := SaveStore.new()
@@ -36,7 +38,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var dev := false
 	for a in args:
-		if a in DEV_FLAGS or a.begins_with("--look=") or a.begins_with("--menu=") or a.begins_with("--shot="):
+		if a in DEV_FLAGS or a.begins_with("--look=") or a.begins_with("--menu=") or a.begins_with("--shot=") or a.begins_with("--gamble="):
 			dev = true
 	if dev:
 		save_enabled = false
@@ -165,12 +167,37 @@ func start_day() -> bool:
 	write_save()
 	return true
 
-func _end_day() -> void:
+func _end_day(skipped := 0.0) -> void:
+	day_ending.emit()
 	var rep := empire.end_day()
+	rep["skipped"] = skipped
 	_income_window.clear()
 	day_ended.emit(rep)
 	changed.emit()
 	write_save()
+
+## A round at Old Gus's table settled (+ won, - lost).
+func gamble_settle(delta: float) -> void:
+	empire.gamble_settle(delta)
+	if delta > 0.0:
+		Sfx.play("money", -3.0)
+	else:
+		Sfx.play("fail", -6.0, 0.8)
+	changed.emit()
+
+## Hold-to-skip: once tonight is covered, fast-forward the crew through the rest of the day.
+func skip_day() -> bool:
+	if not empire.can_skip_day():
+		Sfx.play("fail", -10.0)
+		if empire.phase == "work":
+			toast.emit("Not yet. You're %s short of tonight's payment." % Num.cash(empire.debt_short()), Color(1, 0.55, 0.45))
+		return false
+	var before := empire.lifetime
+	var secs := empire.fast_forward()
+	_record_income(empire.lifetime - before)
+	Sfx.play("swing", -6.0, 0.7)
+	_end_day(secs)
+	return true
 
 ## Dev/test: end the working day right now.
 func force_end_day() -> void:

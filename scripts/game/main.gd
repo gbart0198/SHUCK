@@ -16,6 +16,9 @@ var title_t := 0.0
 var _pause_pending := false
 var report_layer: CanvasLayer
 var report: DayReport
+var dawn_layer: CanvasLayer
+var dawn: DawnScreen
+var gamble: GambleUI
 var _tick_s := -1
 
 func _ready() -> void:
@@ -29,6 +32,7 @@ func _ready() -> void:
 		open_prep())
 	Game.day_started.connect(_on_day_started)
 	Game.day_ended.connect(show_report)
+	Game.day_ending.connect(_forfeit_at_nightfall)
 	Game.run_reset.connect(_on_run_reset)
 	var args := OS.get_cmdline_user_args()
 	if not Game.in_session:
@@ -57,16 +61,28 @@ func _ready() -> void:
 		show_report({"day": Game.empire.day, "hand": 1840.0, "crew": 12650.0, "stolen": 900.0, "earned": 14490.0, "bank_before": 52000.0,
 			"due": Catalog.debt(Game.empire.day), "paid": true, "bank_after": 52000.0 - Catalog.debt(Game.empire.day), "loan_left": Game.empire.loan_left,
 			"next_due": Catalog.debt(Game.empire.day + 1), "over": "--knees" in args, "won": false})
+	for a in args:
+		if a.begins_with("--gamble="):
+			# dev: sit at Old Gus's table and play one round of dice or war
+			var g := a.split("=", true, 1)[1]
+			Game.empire.day_hand = maxf(Game.empire.day_hand, 4000.0)
+			open_gamble()
+			if gamble:
+				gamble.pick_game(g)
+				get_tree().create_timer(0.6).timeout.connect(func() -> void: gamble.play("shoot" if g == "dice" else "deal"))
 	if "--at-bench" in args:
 		avatar.global_position = Vector3(14, 0.5, 4.4)
-		avatar.look_at_dir(PI, -0.5)
+		avatar.look_at_dir(PI, -0.36)
 	for a in args:
 		if a.begins_with("--look="):
 			var p := a.split("=", true, 1)[1].split(",")
 			avatar.global_position = Vector3(float(p[0]), 0.5, float(p[1]))
 			avatar.look_at_dir(deg_to_rad(float(p[2])), deg_to_rad(float(p[3])) if p.size() > 3 else 0.0)
 		if a.begins_with("--menu="):
-			open_menu(a.split("=", true, 1)[1])
+			if dawn != null:
+				dawn.show_tab(a.split("=", true, 1)[1])
+			else:
+				open_menu(a.split("=", true, 1)[1])
 	if "--pause" in args:
 		open_pause()
 		await get_tree().process_frame
@@ -125,6 +141,10 @@ func _build() -> void:
 
 func _rebuild() -> void:
 	close_menu(true)
+	if gamble != null and is_instance_valid(gamble):
+		gamble.queue_free()
+	gamble = null
+	_close_dawn()
 	for n in [world, ui]:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -174,18 +194,78 @@ func _enter_phase() -> void:
 		_:
 			pass
 
-## Dawn: the menu opens on THE SHARK tab and stays up until you START the day.
+## Nightfall while a round is still open at the table: it's forfeited before the shark counts.
+func _forfeit_at_nightfall() -> void:
+	if gamble != null and gamble.game != null and gamble.game.busy:
+		Game.empire.gamble_settle(gamble.game.forfeit())
+
+## Sit down at Old Gus's table: stand at it, look at the felt, hands away, a strip of UI below.
+func open_gamble() -> void:
+	var gt: GambleTable = refs.get("gamble", null)
+	if gt == null or Game.empire.phase != "work" or gamble != null:
+		return
+	avatar.set_input(false)
+	avatar.global_position = gt.stand_point() + Vector3(0, 0.5, 0)
+	avatar.look_at_dir(PI, -0.36)
+	avatar.hands.layer.visible = false
+	hud.minimal(true)
+	gamble = GambleUI.new()
+	gamble.table = gt
+	ui.add_child(gamble)
+	gamble.left.connect(close_gamble)
+
+func close_gamble() -> void:
+	if gamble != null and is_instance_valid(gamble):
+		if gamble.game != null and gamble.game.busy:
+			gamble.leave()   # forfeits, then comes back here through `left`
+			return
+		gamble.queue_free()
+	gamble = null
+	if avatar != null and is_instance_valid(avatar):
+		avatar.hands.layer.visible = title == null
+		if pause_menu == null and report == null and dawn == null and menu == null:
+			avatar.set_input(true)
+	if hud != null and is_instance_valid(hud):
+		hud.minimal(false)
+
+## Dawn: the shop screen (DawnScreen) covers everything, the HUD hides, until you START the day.
 func open_prep() -> void:
 	if Game.empire.phase != "prep" or title != null:
 		return
-	open_menu("shark")
+	close_menu(true)
+	if dawn != null and is_instance_valid(dawn):
+		return
+	dawn_layer = CanvasLayer.new()
+	dawn_layer.layer = 20
+	dawn_layer.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(dawn_layer)
+	dawn = DawnScreen.new()
+	dawn_layer.add_child(dawn)
+	dawn.start_day.connect(func() -> void: Game.start_day())
+	if hud != null:
+		hud.visible = false
+	avatar.set_input(false)
+
+func _close_dawn() -> void:
+	if dawn_layer != null and is_instance_valid(dawn_layer):
+		dawn_layer.queue_free()
+	dawn_layer = null
+	dawn = null
+	if hud != null and is_instance_valid(hud):
+		hud.visible = true
 
 func _on_day_started() -> void:
 	close_menu(true)
+	_close_dawn()
+	if pause_menu == null and report == null:
+		avatar.set_input(true)
 
 ## Nightfall: the tally screen over everything. Continue → dawn (or a fresh run).
 func show_report(rep: Dictionary) -> void:
 	close_menu(true)
+	if gamble != null:
+		gamble.game = null
+		close_gamble()
 	if report_layer != null and is_instance_valid(report_layer):
 		report_layer.queue_free()
 	report_layer = CanvasLayer.new()
@@ -217,7 +297,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if report != null:
 			return
-		if menu != null and is_instance_valid(menu) and Game.empire.phase != "prep":
+		if gamble != null:
+			gamble.leave()
+			get_viewport().set_input_as_handled()
+			return
+		if menu != null and is_instance_valid(menu):
 			close_menu()
 		else:
 			open_pause()
@@ -249,7 +333,10 @@ func _remove_gate(i: int, animate: bool) -> void:
 	tw.tween_callback(g.queue_free)
 
 func open_menu(tab: String) -> void:
-	if pause_menu != null or report != null:
+	if pause_menu != null or report != null or dawn != null or gamble != null:
+		return
+	if tab == "gamble":
+		open_gamble()
 		return
 	hud.tutorial.notify("menu_" + tab)
 	if menu != null and is_instance_valid(menu):
@@ -263,14 +350,12 @@ func open_menu(tab: String) -> void:
 	menu.start_day.connect(func() -> void: Game.start_day())
 	menu.teleport.connect(func(zi: int) -> void: avatar.teleport(WorldBuilder.zone_spawn(zi)))
 
-## At dawn the menu only closes by starting the day (force = the game closing it itself).
+## force: the game closing it itself (kept for callers; the dawn screen is separate now).
 func close_menu(force := false) -> void:
-	if not force and Game.empire.phase == "prep" and Game.in_session and title == null:
-		return
 	if menu != null and is_instance_valid(menu):
 		menu.queue_free()
 	menu = null
-	if avatar != null and is_instance_valid(avatar) and pause_menu == null and report == null:
+	if avatar != null and is_instance_valid(avatar) and pause_menu == null and report == null and dawn == null and gamble == null:
 		avatar.set_input(true)
 	Game.write_save()
 
@@ -319,7 +404,7 @@ func close_pause() -> void:
 	pause_layer = null
 	pause_menu = null
 	get_tree().paused = false
-	if menu == null and report == null:
+	if menu == null and report == null and dawn == null and gamble == null:
 		avatar.set_input(true)
 	Game.write_save()
 

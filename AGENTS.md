@@ -10,12 +10,17 @@ SHUCK's original foggy, dusk-lit pier art style.
 
 - **Loop:** rake oysters on the mudflat → shuck at a bench (timing meter, gold band = PERFECT) →
   walk onto a sell dock → spend on upgrades / gates / crew / robots / pets → Re-Shell (prestige).
-- **Roguelike day cycle (branch `roguelike-debt`):** you owe a loan shark T. Each day is a 4-minute
+- **Roguelike day cycle (branch `roguelike-debt`):** you owe a loan shark $1T. Each day is a 4-minute
   work clock; at nightfall he takes that day's payment from your bank (it grows every day). Short =
   knees broken, the run ends (pets, pearls, shells and records survive). Clear the whole loan to win.
-  **All buying happens at dawn** (between days); during the day the menus are look-only. At dawn you
-  also place crew on any beach and deal with the day's **shenanigans** (King Tide, Red Tide, Union
-  Meeting, Salt Rust, Gull Heist, Crew Hangover, Cousin's Wedding).
+  Once tonight is covered you can **hold N to call it a day** (the crew fast-forward the rest).
+  **All buying happens at dawn** on the Balatro-style **dawn screen** (sidebar + cards); during the
+  day the booth menus are look-only. At dawn you also place crew on any beach and deal with the
+  day's **shenanigans** (King Tide, Red Tide, Union Meeting, Salt Rust, Gull Heist, Crew Hangover,
+  Cousin's Wedding).
+- **Old Gus's table** (HQ, by the booths): during the day, sit down (E) and gamble up to 100% of
+  today's haul against a grumpy old fisherman. Games: **Shoot Dice** (pass-line craps) and **War**
+  (casino war), both played out visually on the table. Built to take more games.
 - **Progression:** start as "Lowly Fisherman" on the Muddy Shallows and end with an automated empire
   across 8 beaches (Deckhands, Shuckers, Coordinators, RakeBots, ShuckBot 3000s, Sell Drones,
   Mega-Factory).
@@ -73,8 +78,8 @@ Working style:
 ```sh
 G="/c/Users/gbart/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe"
 "$G" --headless --import --path .                 # must be silent (no errors/warnings)
-"$G" --headless --path . --script tests/smoke.gd > tests/out/smoke.log 2>&1   # expect "PASS — 144 checks"
-"$G" --headless --path . -- --integration > tests/out/integ.log 2>&1          # expect "PASS — 90 checks"
+"$G" --headless --path . --script tests/smoke.gd > tests/out/smoke.log 2>&1   # expect "PASS — 171 checks"
+"$G" --headless --path . -- --integration > tests/out/integ.log 2>&1          # expect "PASS — 109 checks"
 "$G" --path .                                     # play (opens on the title screen)
 ```
 
@@ -93,7 +98,8 @@ G="/c/Users/gbart/Downloads/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_wi
   then view the PNG. A normal launch shows the title screen; **any dev flag below starts an unsaved
   session straight in the game.** Flags (after `--`):
   - `--fresh`: no save load/write; settings not persisted. Dev sessions skip dawn and start working.
-  - `--dawn`: stay at dawn (the dawn menu opens). `--report` (+ `--knees`): show a sample nightfall report.
+  - `--dawn`: stay at dawn (the dawn screen opens; `--menu=gear|crew|beaches|pets` picks its tab). `--report` (+ `--knees`): show a sample nightfall report.
+  - `--gamble=dice|war`: sit at Old Gus's table and play one round (use `--shot-delay=4.5`).
   - `--demo`: mid-game state (4 beaches, crew, cash), skips the tutorial.
   - `--at-bench`: stand at the zone-0 shuck bench.
   - `--look=x,z,yawDeg,pitchDeg`: place the camera. Yaw 0 faces −Z (the sea), 180 faces the yard.
@@ -124,14 +130,18 @@ Autoloads (order matters; defined in `project.godot`): **Settings → Sfx → Ga
 | `scripts/world/world_builder.gd` (`WorldBuilder`) | Static builder: sky + fog, 8 zones along +X (ground, mudflat, tideline posts, `OysterBed`, shuck shack + `Station "bench"`, sell dock + `Station "sell"`, name board, decor, lamps, rope gate + `Station "gate"`), boardwalk with a rail gap per beach, HQ booths in zone 0 (`shop` TACKLE & TOOLS, `crew` HIRING HALL, `pets` CLAM HATCHERY, `reshell` PEARL MERCHANT), and a crew outpost on every beach (`_crew_yard`: Dock Bin + `Station "bin"`, Meat Crate, crew bench, market cart → `refs.yards[i]`). Helpers: `zone_x/zone_spawn/zone_at`, `sign_text`, `board`, `lamp`, `blend_atmosphere`. |
 | `scripts/world/crew_yard.gd` (`CrewYard`) | Visual-only crew (`CrewNpc`) per beach, following `Empire.assignment()` (capped by `MAX_SHOWN` per beach), plus each outpost's bin/crate labels. Job loops: deckhand rakes the flats → carries → dumps in the bin; shucker fetches → shucks at the bench → drops meat in the crate (idles when the bin is empty); coordinator hauls crates to the market cart; drones fly arcs to sea; bots stand at the bench. Smooth steering (turn rate, accel, arrive), separation, soft `OBSTACLES`, routes through the rail gap (`GAP_X`) and along the boardwalk (`WALK_Z`) between beaches, `move_to_zone` for reassignments, `shown_at(id, zone)` for tests. Production lives in `Empire.tick`. |
 | `scripts/world/oyster_bed.gd` / `oyster_pickup.gd` | Beds respawn oysters (3.5 s; Frenzy ×8). `OysterPickup` is an Area3D on layer 2, group `"oysters"`, with hp and `hit(dmg)`. |
-| `scripts/world/station.gd` (`Station`) | Group `"stations"`. `kind` (bench/sell/bin/shop/crew/pets/reshell/gate), `zone_i`, `radius`, `near(pos)` (gates check only \|dx\|), `tooltip()`. |
+| `scripts/world/station.gd` (`Station`) | Group `"stations"`. `kind` (bench/sell/bin/shop/crew/pets/reshell/gate/gamble), `zone_i`, `radius`, `near(pos)` (gates check only \|dx\|), `tooltip()`. |
 | `scripts/world/figures.gd` | Blocky person/robot/drone/pet models. Limbs are named pivots (`ArmL/ArmR/LegL/LegR/Head`, rake child `Rake`). **Positive arm `rotation.x` swings forward.** |
 | `scripts/world/mesh_factory.gd` | Primitives: box/sphere/cylinder/shell/oyster (lid pivot `Lid`)/knife/hand/gull/crab/crate/pearl. Keep the `shell_mesh` outward-normal logic (the old dome was degenerate and back-lit). |
 | `scripts/world/fx.gd` | `float_text`, `burst`, `chips`, `sparks`, `fly_to`, `ring` (tween-based, self-freeing). |
 | `scripts/ui/ui_kit.gd` (`UiKit`) | Beach palette and helpers: `panel, label, title (serif), tag, button, paint, keycap, chip/set_chip, wave, bar (UiKit.Bar), draw_bar, icon (UiKit.Icon: coin/oyster/meat/pearl/shell/crew/spark, drawn in code, no emoji fonts), anchor, theme`. **Use `UiKit.anchor` for anchored controls**: setting `.position` after `set_anchors_preset` puts things off-screen. |
 | `scripts/ui/hud.gd` (`Hud`) | Crosshair + context prompt; top-left purse (cash, $/min, crew $/min, rank + progress, pearls, shells); key legend bottom-left; top-right NEXT UP + THE OPERATION (row per owned crew type: count/slots, rate; bins/crates; crew $/min); bottom belt (bucket, meat + value, PERFECT streak track); shuck meter; PERFECT edge glow; toasts, banners, zone title. Owns `tutorial`. |
+| `scripts/ui/dawn_screen.gd` (`DawnScreen`) | The dawn screen (between days): left sidebar (day, tonight's payment, bank, loan + pay buttons, today's trouble tiles with PIZZA/FIX, START DAY) and card tabs GEAR / CREW / BEACHES (placement cards + next gate) / PETS / RE-SHELL (only once affordable or owned). Cards: name band, one big number, one line, price tag; click to buy, hover lift, pop on buy. main hides the HUD while it's up. |
+| `scripts/sim/gamble.gd` (`Gamble`) + `gamble_game.gd` (`GambleGame`), `craps_game.gd` (`CrapsGame`), `war_game.gd` (`WarGame`) | Old Gus's games, rules only. A game returns `{ok, msg, delta, done, ...}` from `act(action, rng)`; money settles through `Game.gamble_settle(delta)` → `Empire.gamble_settle`. `busy` = round in progress (leaving forfeits: craps loses the bet, a War tie surrenders half). **Add a game:** extend `GambleGame`, add it to `Gamble.GAMES` + `Gamble.make`, and teach `GambleUI._show` and `GambleTable` how to show it. Quips in `Gamble.QUIPS`. |
+| `scripts/world/gamble_table.gd` (`GambleTable`) | The table at HQ (zone 0, x 21.5 z 13, `refs.gamble`, `Station "gamble"`): seated grumpy Gus (beard, brows, pipe, sou'wester; `react(player_won)`), felt, lamp, sign. `roll_dice(values)` throws two pip dice that land showing those faces (`_face_up`, `face_showing` for tests); `deal_card(card, "player"/"dealer"/"burn", slot, face_up, delay)` flies a card off the deck and flips it. Suits are little primitive shapes (the font has no suit glyphs). |
+| `scripts/ui/gamble_ui.gd` (`GambleUI`) | The strip under the table: game picker, bet chips (10% / 25% / HALF / ALL IN of `Empire.gamble_max()`), action buttons from `game.actions()`, Gus's quip, today's table tally. `play(action)` animates then settles; `last` = last result. main `open_gamble` puts you at `stand_point()`, hides hands and most of the HUD (`Hud.minimal`). E / Esc leaves. Nightfall forfeits an open round (`Game.day_ending`). |
 | `scripts/ui/day_report.gd` (`DayReport`) | Nightfall tally (Balatro-style rows that count up), then bank left / broken knees / win. Click or Space skips; signal `continued`. Shown by main `show_report`. |
-| `scripts/ui/menu_ui.gd` (`MenuUI`) | Tabbed SHARK (dawn briefing: payment, loan, pay extra, shenanigans, START DAY) / SHOP / CREW / BEACHES (crew placement) / PETS / RE-SHELL / MAP window. `spend_buttons` are locked mid-day. At dawn it only closes by starting the day with cash/pearl chips. Crew rows have HIRE + TRAIN and show slots and where each type works. Rows hold refresh lambdas (no rebuild per tick). |
+| `scripts/ui/menu_ui.gd` (`MenuUI`) | The in-day booth menu (look-only during the day: `spend_buttons` locked): tabs SHARK / SHOP / CREW / BEACHES / PETS / RE-SHELL / MAP, with cash/pearl chips. Not used at dawn any more (DawnScreen is). Crew rows have HIRE + TRAIN and show slots and where each type works. Rows hold refresh lambdas (no rebuild per tick). |
 | `scripts/ui/title_menu.gd` (`TitleMenu`) | Main menu: Continue · Load Save (slot list, two-click delete) · New Game (next free slot, restarts the tutorial) · Settings · Quit. Signals `started, quit_requested`. |
 | `scripts/ui/pause_menu.gd` (`PauseMenu`) | `PROCESS_MODE_ALWAYS`. Pages main / howto / controls (rebind capture, Esc cancels) / settings. Signals `resumed, quit_requested, main_menu_requested, tutorial_replay, tutorial_skip`. |
 | `scripts/ui/settings_page.gd` (`SettingsPage`) | Settings rows shared by the title and pause menus: Audio (master volume), Video (fullscreen, VSync, FOV, head bob), Mouse (sensitivity, invert Y). On/Off pills, because stock CheckBoxes are invisible on dark panels. Deeper audio/video options are planned. |
@@ -157,7 +167,7 @@ market cart (41, 14). HQ booths at z ≈ 19–20 in zone 0. Spawn (x0+9.5, 2.5) 
 | Other tools | Quality +15%/level (×2.0 cost), Sneakers +0.8 speed (×2.4), Pearl Luck +1% (×2.4), Tide Magnet radius 3 + 0.6L (×3.0), Warehouse storage 60·1.55^L per beach. |
 | Crew rates | Deckhand 0.35/s raked, Shucker 0.35/s shucked (equal on purpose), Coordinator 6/s sold, RakeBot = ShuckBot 8/s, Sell Drone 15/s. Hire costs ×1.19 (robots ×1.22). |
 | Beach slots | People 4 + 2·zone per type, robots 2 + zone; Coordinators exactly 1 (`"slots": 1`). `assignment()` uses your dawn placement, otherwise fills the best beach first, then down the coast. |
-| Loan shark | Day = 240 s. Payment `debt(1) = `, each day × (1.18 + 0.75·e^(−(d−1)/25)): ~.3K day 10, ~K day 20, ~M day 30, ~B day 50. Loan T (nightly payments alone clear it on day 65). Shenanigans from day 3: chance 35% + 4%/day (max 90%), up to 1 / 2 / 3 at once (days <10 / <20 / later). Strike / rust fix = 25% of that night's base payment. Gulls take 2% of each crate per second; hangover = crew 40% for the first third of the day; wedding = payment ×1.35. |
+| Loan shark | Day = 240 s. Payment $100 on day 1, then grows by `DEBT_GROWTH` (×1.4 a day to day 7, ×1.75 to day 25, ×1.45 to day 40, ×1.25 after): ~$4K day 10, ~$1.1M day 20, ~$114M day 30. Loan $1T (nightly payments alone clear it on day 57). The user asked for "much higher" after making ~$500 on day 1 (it used to be $15). Hold-to-skip (`Empire.fast_forward`) runs the crew through the rest of the clock in 1 s ticks. Shenanigans from day 3: chance 35% + 4%/day (max 90%), up to 1 / 2 / 3 at once (days <10 / <20 / later). Strike / rust fix = 25% of that night's base payment. Gulls take 2% of each crate per second; hangover = crew 40% for the first third of the day; wedding = payment ×1.35. |
 | Coordinators | Base $6,000, ×3.5 each. Each gives ALL crew +50% speed (`COORDINATOR_BOOST`). |
 | Training | +25% speed per level, cost = hire base × 30 × 3^level, max 40. Re-Shell resets it. |
 | Crew pipeline | Per beach (`Empire.tick`): catch → its Dock Bin → shuck → its Meat Crate → sell, at that beach's value. The bin tracks value, so a bucket dumped from a better beach keeps its worth. Your sell dock empties every crate. Only runs during the "work" phase (no offline progress). |
@@ -165,12 +175,13 @@ market cart (41, 14). HQ booths at z ≈ 19–20 in zone 0. Spawn (x0+9.5, 2.5) 
 | `cash_mult` | quality × (1 + 0.5·shells) × pet_mult × (2 during Golden Tide). |
 | Re-Shell | Costs 150M × 6^shells earned this run. Keeps pets, pearls, shells and `total_earned` (rank); resets everything else. `Game.reshell` → main `_rebuild()`. |
 
-**Pacing** (the bot clicks 5/s, pays strikes/rust, never places crew, keeps half of tonight's payment
-back): Rocky Point day 3, first Deckhand day 4, Coordinator day ~11, Lab day ~19, 6th beach day ~26.
-It hits a wall around days 46–59 (7 beaches full, ~B/day, can't afford Golden Atoll) and loses;
-reaching the Atoll in time is what wins (an earlier tuning where it did won on day 69). Smoke bounds:
-every bot run survives 30+ days, no win before day 56, first hire and Rocky Point by day 8, a
-half-speed player covers day 1 easily. When retuning, change `catalog.gd` and rerun
+**Pacing** (the bot plays like the user: 5 clicks/s, 80% PERFECT, short walks, ~$300 on day 1; it
+pays strikes/rust, moves crew off a King Tide, values hires over tools, keeps half of tonight's
+payment back): Rocky Point day 3, first Deckhand day 4, Coordinator day ~12, Lab day ~20, 6th beach
+day ~25. Runs end around days 34–49 (it never reaches Golden Atoll). Early on the payment is ~20–35% of
+a good day; a day-1 payment of $150+ made the bot stall on the Shallows and die by day 6. Smoke
+bounds: every bot run survives 30+ days, no win before day 56, first hire and Rocky Point by day 8, a
+half-speed player still covers day 1. When retuning, change `catalog.gd` and rerun
 the smoke test a couple of times (the bot is random). Earlier traps: Coordinators at +10% each were
 quietly carrying the late game; capping them at one per beach needed the +50% boost and ×3.5 cost
 growth to keep pace.
@@ -197,8 +208,9 @@ growth to keep pace.
 
 - Not hand-playtested with a real mouse yet (verified by tests, screenshots and a real-window
   alt-tab repro). Alt-tab is verified windowed only, not fullscreen.
-- Loan shark balance is tuned against the bot only. Mid-game (days 10–30) the payment is still only
-  ~1–5% of the bot's income; it bites from ~day 35. Not hand-playtested.
+- Loan shark balance is tuned against the bot only (payment ~7–35% of its income). Not hand-playtested.
+- Gambling is not part of the pacing bot. Bets are capped at today's haul, so it can swing a day
+  but can't be farmed past what you earned.
 - Shenanigans have no crew animation (strikers / flooded crew still walk their loops); King Tide does
   flood the beds visually. Night darkening was checked only through the report screenshot backdrop.
 - Each beach shows at most `MAX_SHOWN` workers per type; real counts are in the CREW menu and HUD.

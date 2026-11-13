@@ -145,7 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Use key: open the booth you're standing at, buy a gate you're next to, otherwise act.
 func use() -> void:
-	if station != null and station.kind in ["shop", "crew", "pets", "reshell"]:
+	if station != null and station.kind in ["shop", "crew", "pets", "reshell", "gamble"]:
 		menu_requested.emit(station.kind)
 		return
 	if station != null and station.kind == "gate" and not Game.empire.can_enter(station.zone_i):

@@ -3,7 +3,7 @@ class_name Station
 ## Anything you walk up to: shuck bench, sell pad, shop booths, zone gates.
 ## Proximity is a distance check from the avatar; the Area3D is only for mouse clicks.
 
-var kind := ""          # bench | sell | bin | shop | crew | pets | reshell | gate
+var kind := ""          # bench | sell | bin | shop | crew | pets | reshell | gate | gamble
 var zone_i := 0
 var radius := 3.0
 var label: Label3D

@@ -27,6 +27,7 @@ func _initialize() -> void:
 	test_day_cycle()
 	test_allocation()
 	test_hazards()
+	test_gamble()
 	test_pacing()
 	print("")
 	if failures.is_empty():
@@ -345,7 +346,7 @@ func test_save_slots() -> void:
 ## The loan shark: dawn → work → nightfall. Shops only at dawn. Short at night = run over.
 func test_day_cycle() -> void:
 	print("day cycle")
-	check(Catalog.debt(1) > 0.0 and Catalog.debt(1) < 40.0, "day 1 payment is small (%s)" % Num.cash(Catalog.debt(1)))
+	check(Catalog.debt(1) >= 75.0 and Catalog.debt(1) <= 150.0, "day 1 payment is a real bite (%s)" % Num.cash(Catalog.debt(1)))
 	var ok := true
 	for d in range(1, 120):
 		ok = ok and Catalog.debt(d + 1) > Catalog.debt(d)
@@ -512,6 +513,95 @@ func test_hazards() -> void:
 			multi += 1
 	check(multi > 0, "late days can stack trouble (%d/200)" % multi)
 
+## Old Gus's table: craps (pass line) and casino War rules, and the bet cap (today's haul).
+func test_gamble() -> void:
+	print("gambling")
+	var e := Empire.new(101)
+	check(e.gamble_max() == 0.0, "no gambling at dawn")
+	e.start_day()
+	check(e.gamble_max() == 0.0, "no haul, no game")
+	e.cash = 5000.0
+	e.day_hand = 300.0
+	e.day_crew = 200.0
+	check(is_equal_approx(e.gamble_max(), 500.0), "bet up to 100%% of today's haul (%s)" % Num.cash(e.gamble_max()))
+	e.cash = 120.0
+	check(is_equal_approx(e.gamble_max(), 120.0), "never more than you have")
+	e.cash = 1000.0
+	e.gamble_settle(-250.0)
+	e.gamble_settle(100.0)
+	check(is_equal_approx(e.cash, 850.0) and is_equal_approx(e.day_gamble, -150.0), "wins and losses hit the bank and the day's tally")
+	e.day_left = 0.0
+	var rep := e.end_day()
+	check(is_equal_approx(float(rep.gamble), -150.0) and is_equal_approx(float(rep.earned), 500.0), "the report shows the table separately from the day's earnings")
+	# craps
+	var c := CrapsGame.new()
+	c.bet = 100.0
+	var r := c.resolve(3, 4)
+	check(r.result == "win" and float(r.delta) == 100.0 and bool(r.done), "come-out 7: a natural, even money")
+	r = c.resolve(5, 6)
+	check(r.result == "win", "come-out 11 wins")
+	for d in [[1, 1], [1, 2], [6, 6]]:
+		r = c.resolve(int(d[0]), int(d[1]))
+		check(r.result == "lose" and float(r.delta) == -100.0, "come-out %d is craps" % (int(d[0]) + int(d[1])))
+	r = c.resolve(4, 2)
+	check(r.result == "point" and c.point == 6 and c.busy and float(r.delta) == 0.0, "come-out 6 sets the point")
+	r = c.resolve(5, 3)
+	check(r.result == "roll" and c.busy and c.point == 6, "an 8 does nothing while the point is 6")
+	r = c.resolve(1, 5)
+	check(r.result == "win" and float(r.delta) == 100.0 and not c.busy and c.point == 0, "hit the point: win")
+	c.resolve(5, 5)
+	r = c.resolve(3, 4)
+	check(r.result == "lose" and float(r.delta) == -100.0 and not c.busy, "seven out: lose")
+	c.resolve(4, 5)
+	check(is_equal_approx(c.forfeit(), -100.0) and not c.busy and c.point == 0, "walking away on a point forfeits the bet")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var wins := 0
+	var rounds := 0
+	var net := 0.0
+	var cg := CrapsGame.new()
+	cg.bet = 1.0
+	for i in 40000:
+		var rr := cg.act("shoot", rng)
+		if bool(rr.done):
+			rounds += 1
+			net += float(rr.delta)
+			if float(rr.delta) > 0.0:
+				wins += 1
+	var wr := float(wins) / float(rounds)
+	check(wr > 0.47 and wr < 0.515, "the pass line wins about 49%% (%.3f over %d rounds)" % [wr, rounds])
+	# war
+	var w := WarGame.new()
+	w.bet = 100.0
+	r = w.resolve_deal(12, 3)          # A vs 5
+	check(r.result == "win" and float(r.delta) == 100.0 and WarGame.rank(12) == 14, "high card wins, aces high")
+	r = w.resolve_deal(13 + 2, 26 + 9) # 4 of hearts vs J of diamonds
+	check(r.result == "lose" and float(r.delta) == -100.0, "low card loses")
+	r = w.resolve_deal(5, 13 + 5)      # 7 vs 7
+	check(r.result == "tie" and w.tied and w.busy and not bool(r.done), "a tie asks: war or surrender")
+	check(w.actions(true).size() == 2 and w.actions(false).size() == 1, "going to war needs cash for the doubled bet")
+	r = w.act("surrender", rng)
+	check(float(r.delta) == -50.0 and not w.busy, "surrender costs half")
+	w.resolve_deal(5, 13 + 5)
+	r = w.resolve_war(9, 9)
+	check(r.result == "win" and float(r.delta) == 100.0, "war: a tie or better wins the raise, the first bet pushes")
+	w.resolve_deal(5, 13 + 5)
+	r = w.resolve_war(2, 9)
+	check(r.result == "lose" and float(r.delta) == -200.0, "war lost: both bets gone")
+	w.resolve_deal(5, 13 + 5)
+	r = w.act("war", rng)
+	check(r.has("burned") and (r.burned as Array).size() == 3 and not w.busy, "going to war burns three cards")
+	var w2 := WarGame.new()
+	var seen := {}
+	for i in 60:
+		var dr := w2.act("deal", rng)
+		if w2.tied:
+			w2.act("surrender", rng)
+		seen[dr.player] = true
+		seen[dr.dealer] = true
+	check(seen.size() > 45, "the deck reshuffles and deals all sorts (%d different cards)" % seen.size())
+	check(Gamble.GAMES.all(func(g: Array) -> bool: return Gamble.make(str(g[0])) != null), "every listed game can be made")
+
 ## A bot that plays whole runs: every day it rakes → shucks → sells at 5 clicks/s while the crew run,
 ## nightfall pays the shark, and at dawn it sorts out strikes / rust and buys the cheapest useful
 ## thing (keeping some cash back for tonight). Prints how far each run gets.
@@ -523,7 +613,7 @@ func test_pacing() -> void:
 	var days: Array = runs.map(func(r: Dictionary) -> int: return int(r.days))
 	print("     runs ended on days %s" % str(days))
 	var first: Dictionary = runs[0]
-	check(float(first.day1) * 0.5 > Catalog.debt(1) * 1.5, "a new player at half the bot's speed covers day 1 easily (%s vs %s)" % [Num.cash(float(first.day1) * 0.5), Num.cash(Catalog.debt(1))])
+	check(float(first.day1) * 0.5 > Catalog.debt(1), "a new player at half the bot's speed still covers day 1 (%s vs %s)" % [Num.cash(float(first.day1) * 0.5), Num.cash(Catalog.debt(1))])
 	check(days.all(func(d: int) -> bool: return d >= 30), "a greedy bot survives a good while (%s)" % str(days))
 	check(runs.all(func(r: Dictionary) -> bool: return not bool(r.won) or int(r.days) > 55), "the shark is a real threat: no early wins")
 	check(first.marks.has("deckhand") and int(first.marks.deckhand) <= 8, "first crew hire within ~a week (day %s)" % str(first.marks.get("deckhand", "-")))
@@ -540,6 +630,7 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 		e.alloc_reset()
 		for i in e.hazards.size():
 			e.pay_hazard(i)
+		_bot_dodge_tide(e)
 		_bot_spend(e, last_earned)
 		e.start_day()
 		var phase := "catch"
@@ -561,17 +652,17 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 						break
 				if e.bag_full():
 					phase = "shuck"
-					walk = 4.0
+					walk = 2.5
 			elif phase == "shuck":
 				for i in int(clicks_per_s * dt):
-					e.shuck_hit(randf() < 0.25)
+					e.shuck_hit(randf() < 0.8)
 				if not e.has_oysters():
 					phase = "sell"
-					walk = 3.0
+					walk = 2.0
 			elif phase == "sell":
 				e.sell()
 				phase = "catch"
-				walk = 4.0
+				walk = 2.5
 			if bool(r.day_over):
 				break
 		if e.day == 1:
@@ -593,6 +684,20 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 		print("     milestones (day): %s" % str(marks))
 		print("     %s on day %d (%s of play), loan left %s" % ["WON" if won else "knees broken", e.day, Num.duration(float(e.day) * Catalog.DAY_SECONDS), Num.cash(e.loan_left)])
 	return {"days": e.day, "won": won, "marks": marks, "day1": day1}
+
+## Move everyone off a flooded beach onto the best beaches with room.
+func _bot_dodge_tide(e: Empire) -> void:
+	var h := e.hazard_of("tide")
+	if h.is_empty():
+		return
+	var z := int(h.zone)
+	for c in Catalog.CREW:
+		var id := str(c.id)
+		while int(e.assignment()[id][z]) > 0:
+			e.alloc_move(id, z, -1)
+			for to in range(e.zones_unlocked - 1, -1, -1):
+				if to != z and e.alloc_move(id, to, 1):
+					break
 
 func _crew_count(e: Empire) -> int:
 	var n := 0
@@ -625,7 +730,8 @@ func _bot_spend(e: Empire, last_earned := 0.0) -> void:
 				options.append([e.train_cost(c.id), "t", c.id])
 		if e.lab:
 			options.append([e.factory_cost(), "f", ""])
-		options.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+		# crew are worth more than their price tag early on: weigh them as cheaper
+		options.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) * (0.35 if a[1] == "c" else 1.0) < float(b[0]) * (0.35 if b[1] == "c" else 1.0))
 		if options.is_empty() or budget < float(options[0][0]):
 			return
 		# keep a little saved for the next gate

@@ -60,6 +60,8 @@ overwriting one), **Settings** and **Quit**. A 10-step tutorial runs when you st
 whatever keys you have bound; skip or replay it from the pause menu. Settings: volume, fullscreen,
 VSync, FOV, head bob, mouse sensitivity, invert Y. Walking up to a booth at HQ also opens its menu.
 Tabbing out does not pause: the day clock and your crew keep running, and a click takes control again.
+Once tonight's payment is covered, hold N to call it a day. During the day, Old Gus at HQ will
+shoot dice or play War for up to all of today's haul.
 
 ## Look
 
