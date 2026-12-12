@@ -95,9 +95,9 @@ const DAY_SECONDS := 240.0
 ## The shark remembers your best sales day; the minimum can rise with your operation.
 const ORDER_SIZE := 40
 const ORDER_SHARE := 0.5
-const SHARK_SHARE := 0.12
-const DEBT_BASE := 100.0
-const DEBT_GROWTH := [[7, 1.30], [25, 1.75], [40, 1.45], [9999, 1.25]]
+const SHARK_SHARE := 0.50
+const DEBT_BASE := 107.0
+const DEBT_GROWTH := [[7, 1.32], [25, 1.76], [40, 1.46], [9999, 1.25]]
 ## The whole loan. Every nightly payment comes off it, and you can pay extra at dawn. Clear it and
 ## you're free: that's the win. $1T: the top of what one run can earn. With all 8 beaches a strong run
 ## can clear it ahead of schedule by saving up and settling at dawn.
@@ -112,7 +112,8 @@ const LOAN_TOTAL := 1000000000000.0
 ##   gulls    Gull Heist: seagulls loot every Meat Crate a little each second. Sell often.
 ##   hangover Crew Hangover: everyone works at 40% for the first third of the day.
 ##   wedding  The Shark's Cousin's Wedding: tonight's payment is 35% bigger.
-const HAZARD_FROM := 3
+const HAZARD_FROM := 2
+const HAZARD_STACK := 0.65
 const HAZARDS: Array[Dictionary] = [
 	{"id": "tide", "name": "KING TIDE", "desc": "%s is underwater. No raking or shucking there today. Move your crew!", "weight": 3.0, "color": Color(0.35, 0.6, 0.85)},
 	{"id": "redtide", "name": "RED TIDE", "desc": "%s oysters taste like pennies. Worth half today.", "weight": 2.0, "color": Color(0.85, 0.35, 0.3)},
@@ -278,10 +279,10 @@ static func hazard(id: String) -> Dictionary:
 
 ## Chance of trouble at dawn of this day, and how many troubles can stack.
 static func hazard_chance(day: int) -> float:
-	return 0.0 if day < HAZARD_FROM else minf(0.9, 0.35 + 0.04 * float(day - HAZARD_FROM))
+	return 0.0 if day < HAZARD_FROM else minf(0.98, 0.50 + 0.05 * float(day - HAZARD_FROM))
 
 static func hazard_max(day: int) -> int:
-	return 1 if day < 10 else (2 if day < 20 else 3)
+	return 1 if day < 6 else (2 if day < 14 else (3 if day < 22 else 4))
 
 static func debt(day: int) -> float:
 	var v := DEBT_BASE

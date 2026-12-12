@@ -360,7 +360,7 @@ func roll_hazards() -> void:
 	if (zones_unlocked == 1 and crew.is_empty()) or rng.randf() >= Catalog.hazard_chance(day):
 		return
 	var count := 1
-	while count < Catalog.hazard_max(day) and rng.randf() < 0.4:
+	while count < Catalog.hazard_max(day) and rng.randf() < Catalog.HAZARD_STACK:
 		count += 1
 	var guard := 0
 	while hazards.size() < count and guard < 40:

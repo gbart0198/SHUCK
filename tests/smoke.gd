@@ -378,10 +378,10 @@ func test_day_cycle() -> void:
 	check(not bool(r.day_over) and is_equal_approx(e.day_left, Catalog.DAY_SECONDS * 0.5), "the clock runs while working")
 	r = e.tick(Catalog.DAY_SECONDS)
 	check(bool(r.day_over) and e.day_left == 0.0, "the clock runs out")
-	e.cash = 100.0
 	var due := e.debt_due()
+	e.cash = due + 20.0
 	var rep := e.end_day()
-	check(bool(rep.paid) and is_equal_approx(e.cash, 100.0 - due) and e.day == 2 and e.phase == "prep", "nightfall: the shark takes %s, on to dawn of day 2" % Num.cash(due))
+	check(bool(rep.paid) and is_equal_approx(e.cash, 20.0) and e.day == 2 and e.phase == "prep", "nightfall: the shark takes %s, on to dawn of day 2" % Num.cash(due))
 	check(is_equal_approx(e.loan_left, Catalog.LOAN_TOTAL - due), "the payment comes off the loan")
 	check(is_equal_approx(float(rep.bank_after), e.cash) and float(rep.next_due) > due, "the report has the bank and tomorrow's payment")
 	e.tick(30.0)
@@ -680,12 +680,13 @@ func test_workday() -> void:
 	check(e.hand_delivered == 4, "selling a crew crate does not fill the kitchen order")
 	e.meat_count = 36
 	e.meat_value = 72.0
-	check(e.sell() == 122.0 and e.stats.orders == 1, "first 40 hand-delivered meat earn a $50 tip")
+	var expected_tip := e.order_tip()
+	check(is_equal_approx(e.sell(), 72.0 + expected_tip) and e.stats.orders == 1, "first 40 hand-delivered meat earn a %s tip" % Num.cash(expected_tip))
 	e.meat_count = 40
 	e.meat_value = 80.0
 	check(e.sell() == 80.0, "no double tipping")
 	e.end_day()
-	check(e.debt_due() == floor((e.day_hand + e.day_crew) * 0.12), "the shark remembers the best sales day")
+	check(e.debt_due() == floor((e.day_hand + e.day_crew) * Catalog.SHARK_SHARE), "the shark remembers the best sales day")
 	e.start_day()
 	check(e.hand_delivered == 0, "a fresh order each day")
 	e.day_hand = 100.0
@@ -728,16 +729,16 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 			e.pay_loan(e.loan_left)
 			won = true
 			break
-		if e.pearls >= 40:
+		while e.pearls >= 40:
 			e.hatch("rare")
-		elif e.pets.size() < 3 and e.pearls >= 5:
+		while e.pets.size() < 3 and e.pearls >= 5:
 			e.hatch("common")
 		e.equip_best()
 		e.start_day()
 		var phase := "catch"
 		var walk := 18.0 if e.day == 1 else 0.0
 		var dt := 1.0
-		var clicks_per_s := 6.0
+		var clicks_per_s := 6.5
 		var stab_credit := 0.0
 		while true:
 			var r := e.tick(dt)
@@ -759,7 +760,7 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 				stab_credit += 1.35 * dt
 				while stab_credit >= 1.0:
 					stab_credit -= 1.0
-					e.shuck_hit(actions.randf() < (0.65 if seed_value % 2 == 0 else 0.82))
+					e.shuck_hit(actions.randf() < (0.78 if seed_value % 2 == 0 else 0.84))
 				if not e.has_oysters():
 					phase = "sell"
 					walk = 3.0
@@ -768,6 +769,8 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 				phase = "catch"
 				walk = 4.5
 			if bool(r.day_over):
+				if e.meat_count > 0 or e.crate_total() > 0.0:
+					e.sell()
 				break
 		if e.day == 1:
 			day1 = e.day_hand + e.day_crew
@@ -814,7 +817,8 @@ func _bot_spend(e: Empire, last_earned := 0.0) -> void:
 	# keep back part of tonight's payment: the day's work should cover the rest
 	if e.cash >= e.loan_left:
 		return
-	var reserve := e.debt_due() * 0.5
+	var spiked := e.haul_floor > Catalog.debt(e.day)
+	var reserve := e.debt_due() * (0.9 if (e.has_hazard("wedding") or e.hazards.size() >= 2) else (0.75 if spiked else 0.5))
 	var guard := 0
 	while guard < 400:
 		guard += 1
