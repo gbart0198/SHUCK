@@ -1,7 +1,7 @@
 extends RefCounted
 class_name UiKit
 ## SHUCK's interface is dock paperwork: chalkboards in wooden frames, kraft price tags,
-## cream IOU slips, a tin sign for the money and handwritten notes. Every surface is a thing
+## cream IOU slips, a tin sign for the money and paper notes. Every surface is a thing
 ## that could sit on the pier. Colour is reserved: gold means money, rust red means the shark.
 
 # ---- chalk on slate (default surface)
@@ -36,16 +36,16 @@ const BTN_ACCENT := Color("c69d69")
 const BTN_GOOD := Color("203b4a")
 
 ## Four type sizes (at the 1600×900 design resolution).
-const XS := 15
-const S := 20
-const M := 30
-const L := 52
+const XS := 15  # Captions, keycaps and dense secondary detail
+const S := 20   # Body copy, prompts and actions
+const M := 30   # Headings and primary values
+const L := 52   # Screen titles and hero figures
+## Label3D raster resolution, not a screen size. Fit physical objects via pixel_size.
+const WORLD := 64
 
 static var _sign: FontVariation
-static var _hand: FontVariation
 static var _body: FontVariation
 static var _bold: FontVariation
-static var _caps: FontVariation
 static var _boxes: Dictionary = {}
 
 static func _face(file: String, weight := 0, tracking := 0) -> FontVariation:
@@ -72,16 +72,6 @@ static func sign_font() -> Font:
 	if _sign == null:
 		_sign = _face("res://fonts/LilitaOne.ttf", 0, 1)
 	return _sign
-
-## Kept for callers: headings use the sign painter now.
-static func serif() -> Font:
-	return sign_font()
-
-## Handwriting: notes, hints, the shark's remarks, chalk.
-static func hand() -> Font:
-	if _hand == null:
-		_hand = _face("res://fonts/Caveat.ttf", 640)
-	return _hand
 
 ## Nine-patch from an art/ui SVG. `m` = texture margin, `pad` = content margin.
 static func box(name: String, m: Vector4, pad: Vector4) -> StyleBoxTexture:
@@ -133,7 +123,7 @@ static func tab_style(b: Button, active: bool) -> void:
 	var off := box("tab_off", Vector4(16, 12, 16, 4), Vector4(22, 11, 22, 5))
 	for state in ["normal", "hover", "pressed"]:
 		b.add_theme_stylebox_override(state, on if active or state == "pressed" else off)
-	b.add_theme_font_override("font", sign_font())
+	b.add_theme_font_override("font", bold())
 	b.add_theme_color_override("font_color", INK if active else Color(INK, 0.72))
 	b.add_theme_color_override("font_hover_color", INK)
 	b.add_theme_color_override("font_pressed_color", INK)
@@ -149,6 +139,8 @@ static func theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = S
 	t.default_font = font()
+	t.set_font("font", "Button", bold())
+	t.set_font("font", "OptionButton", bold())
 	t.set_color("font_color", "Label", CREAM)
 	t.set_color("font_color", "Button", INK)
 	t.set_color("font_hover_color", "Button", INK)
@@ -171,8 +163,8 @@ static func theme() -> Theme:
 	t.set_stylebox("hover", "PopupMenu", style(Color(INK, 0.12), Color(0, 0, 0, 0), 3, 0))
 	t.set_color("font_color", "PopupMenu", INK)
 	t.set_color("font_hover_color", "PopupMenu", INK)
-	t.set_font("font", "PopupMenu", hand())
-	t.set_font_size("font_size", "PopupMenu", 26)
+	t.set_font("font", "PopupMenu", font())
+	t.set_font_size("font_size", "PopupMenu", S)
 	var tip := box("paper", Vector4(14, 14, 16, 18), Vector4(16, 10, 18, 14))
 	t.set_stylebox("panel", "TooltipPanel", tip)
 	t.set_color("font_color", "TooltipLabel", INK)
@@ -210,22 +202,14 @@ static func title(text: String, size := M, color := CREAM) -> Label:
 	l.add_theme_font_override("font", sign_font())
 	return l
 
-## Handwritten line (chalk on slate, ink on paper).
-static func note(text: String, size := S + 6, color := CREAM) -> Label:
-	var l := label(text, size, color)
-	l.add_theme_font_override("font", hand())
-	return l
-
 ## Small capitals for captions on forms ("IN THE BANK", "HARBOR REPORT").
-static func tag(text: String, color := SAND, size := XS - 2) -> Label:
+static func tag(text: String, color := SAND, size := XS) -> Label:
 	var l := label(text, size, color)
-	if _caps == null:
-		_caps = _face("res://fonts/DM-Sans.ttf", 760, 1)
-	l.add_theme_font_override("font", _caps)
+	l.add_theme_font_override("font", bold())
 	return l
 
 ## A rubber stamp: thick border, slightly crooked, ink colour.
-static func stamp(text: String, color := RUST, size := 44) -> PanelContainer:
+static func stamp(text: String, color := RUST, size := L) -> PanelContainer:
 	var p := PanelContainer.new()
 	var s := style(Color.TRANSPARENT, Color(color, 0.85), 6, 4)
 	s.content_margin_left = 16
@@ -233,8 +217,7 @@ static func stamp(text: String, color := RUST, size := 44) -> PanelContainer:
 	s.content_margin_top = 2
 	s.content_margin_bottom = 4
 	p.add_theme_stylebox_override("panel", s)
-	var l := label(text, size, Color(color, 0.85))
-	l.add_theme_font_override("font", sign_font())
+	var l := title(text, size, Color(color, 0.85))
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.rotation = deg_to_rad(-8)
@@ -268,7 +251,7 @@ static func drop_in(c: Control, from := Vector2(0, 60), angle := 0.0) -> void:
 static func button(text: String, cb: Callable, size := S, color := ORANGE) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_font_override("font", sign_font())
+	b.add_theme_font_override("font", bold())
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", size)
 	paint(b, color)
@@ -312,7 +295,7 @@ static func spacer(min_x := 0, min_y := 0) -> Control:
 	return c
 
 ## A small keycap, e.g. [E], used in prompts and the tutorial.
-static func keycap(text: String, size := XS) -> PanelContainer:
+static func keycap(text: String) -> PanelContainer:
 	var p := PanelContainer.new()
 	var s := style(Color("d9c094"), Color("6e4b2e"), 4, 1)
 	s.border_width_bottom = 3
@@ -321,9 +304,7 @@ static func keycap(text: String, size := XS) -> PanelContainer:
 	s.content_margin_top = 1
 	s.content_margin_bottom = 1
 	p.add_theme_stylebox_override("panel", s)
-	var key := label(text, size, INK)
-	key.add_theme_font_override("font", bold())
-	p.add_child(key)
+	p.add_child(tag(text, INK))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
 
@@ -331,8 +312,7 @@ static func keycap(text: String, size := XS) -> PanelContainer:
 static func chip(text: String, color := CREAM, size := S) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", box("tin", Vector4(14, 14, 16, 16), Vector4(16, 6, 18, 9)))
-	var l := label(text, size, color)
-	l.add_theme_font_override("font", sign_font())
+	var l := title(text, size, color)
 	l.name = "Text"
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -529,7 +509,7 @@ static func glyph_icon(path: String, px := 34) -> TextureRect:
 static func input_icon(action: String, px := 34) -> Control:
 	if Settings.pad_active and Settings.glyph(action) != "":
 		return glyph_icon(Settings.glyph(action), px)
-	var k := keycap(Settings.key(action), int(px * 0.5))
+	var k := keycap(Settings.key(action))
 	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return k
 
@@ -538,19 +518,19 @@ static func name_icon(name: String, px := 34) -> Control:
 	var path := Settings.glyph_for_name(name) if Settings.pad_active else ""
 	if path != "":
 		return glyph_icon(path, px)
-	var k := keycap(name, int(px * 0.5))
+	var k := keycap(name)
 	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return k
 
 ## A line of text where every "[name]" becomes a button icon.
 class Hint extends HBoxContainer:
-	var size_px := 28
+	var size_px := S
 	var color := CREAM
 	var chalk := false
 	var icon_px := 34
 	var _text := "~unset~"
 
-	func _init(px := 28, c := CREAM, on_view := false) -> void:
+	func _init(px := S, c := CREAM, on_view := false) -> void:
 		size_px = px
 		color = c
 		chalk = on_view
@@ -585,7 +565,7 @@ class Hint extends HBoxContainer:
 	func _words(t: String) -> void:
 		if t.strip_edges() == "":
 			return
-		var l := UiKit.note(t.strip_edges(), size_px, color)
+		var l := UiKit.label(t.strip_edges(), size_px, color)
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if chalk:
 			l.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.05, 0.75))

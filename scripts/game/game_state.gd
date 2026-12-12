@@ -7,7 +7,6 @@ signal toast(text: String, color: Color)
 signal banner(title: String, subtitle: String, color: Color)
 signal sold(amount: float, hand_sale: bool)
 signal pet_hatched(id: String)
-signal reshelled
 signal zone_unlocked(i: int)
 signal day_started
 signal day_ended(report: Dictionary)
@@ -16,7 +15,7 @@ signal run_reset
 
 const AUTOSAVE := 20.0
 ## Flags that start a throwaway dev session straight into the game (no title screen, no saving).
-const DEV_FLAGS := ["--fresh", "--integration", "--demo", "--at-bench", "--pause", "--dawn", "--report"]
+const DEV_FLAGS := ["--fresh", "--integration", "--demo", "--at-bench", "--pause", "--dawn", "--report", "--boathouse"]
 ## also any --look= --menu= --shot= --gamble= flag
 
 var empire: Empire
@@ -138,6 +137,14 @@ func _process(dt: float) -> void:
 		write_save()
 
 # ------------------------------------------------------------------ the day
+func choose_charter(id: String) -> bool:
+	if not empire.choose_charter(id):
+		return false
+	Sfx.play("stamp", -8.0)
+	changed.emit()
+	write_save()
+	return true
+
 func start_day() -> bool:
 	if not empire.start_day():
 		return false
@@ -186,11 +193,20 @@ func force_end_day() -> void:
 func new_run() -> bool:
 	if not empire.new_run():
 		return false
+	_return_to_boathouse()
+	return true
+
+func retire_run() -> bool:
+	if not empire.retire_run():
+		return false
+	_return_to_boathouse()
+	return true
+
+func _return_to_boathouse() -> void:
 	Sfx.play("splash", -4.0)
 	run_reset.emit()
 	changed.emit()
 	write_save()
-	return true
 
 func pay_loan(amount: float) -> float:
 	var p := empire.pay_loan(amount)
@@ -232,7 +248,7 @@ func alloc_reset(id := "") -> void:
 func _shut_or_fail() -> void:
 	Sfx.play("fail", -10.0)
 	if not empire.shop_open() and empire.phase == "work":
-		toast.emit("Shops are shut while you work. Spend it at dawn.", Color(1, 0.6, 0.45))
+		toast.emit("Hire at dawn. Upgrade before the next run.", Color(1, 0.6, 0.45))
 
 # ------------------------------------------------------------------ actions (UI + world call these)
 func do_sell() -> float:
@@ -259,6 +275,7 @@ func buy_upgrade(id: String) -> bool:
 		Sfx.play("coin", -4.0, 1.0 + randf() * 0.1)
 		toast.emit("%s → Lv %d" % [Catalog.upgrade(id).name, empire.level(id)], Color(0.5, 0.9, 1.0))
 		changed.emit()
+		write_save()
 		return true
 	_shut_or_fail()
 	return false
@@ -283,6 +300,7 @@ func train(id: String) -> bool:
 		var c := Catalog.crew(id)
 		toast.emit("%s %s Lv %d: x%s speed" % [c.name, "firmware" if bool(c.robot) else "training", empire.train_level(id), Num.short(empire.train_mult(id))], Color(0.55, 0.9, 0.85))
 		changed.emit()
+		write_save()
 		return true
 	_shut_or_fail()
 	return false
@@ -307,8 +325,9 @@ func deposit_bin(zone_i := 0) -> int:
 func buy_lab() -> bool:
 	if empire.buy_lab():
 		Sfx.play("fanfare", -2.0)
-		banner.emit("ROBOTICS LAB BUILT", "Robots unlocked in CREW", Color(0.3, 1.0, 1.0))
+		banner.emit("ROBOTICS LAB BUILT", "Hire robots at dawn on every run", Color(0.3, 1.0, 1.0))
 		changed.emit()
+		write_save()
 		return true
 	_shut_or_fail()
 	return false
@@ -318,6 +337,7 @@ func buy_factory() -> bool:
 		Sfx.play("fanfare", -2.0)
 		toast.emit("Mega-Factory Lv %d: robots x%s" % [empire.factory, Num.short(empire.robot_mult())], Color(0.3, 1.0, 1.0))
 		changed.emit()
+		write_save()
 		return true
 	_shut_or_fail()
 	return false
@@ -336,8 +356,7 @@ func unlock_zone(i: int) -> bool:
 func reshell() -> bool:
 	if empire.reshell():
 		Sfx.play("fanfare", 0.0, 0.8)
-		banner.emit("RE-SHELLED!", "Golden Shells: %d  ·  cash x%s forever" % [empire.shells, Num.short(empire.shell_mult())], Color(1.0, 0.85, 0.3))
-		reshelled.emit()
+		banner.emit("GOLDEN SHELL", "%d shells  ·  sales ×%s forever" % [empire.shells, Num.short(empire.shell_mult())], UiKit.GOLD)
 		changed.emit()
 		write_save()
 		return true
@@ -357,16 +376,24 @@ func hatch(clam_id: String) -> String:
 	banner.emit("YOU GOT: %s!" % str(p.name).to_upper(), "%s  ·  x%s cash" % [rar.name, Num.short(float(p.mult))], rar.color)
 	changed.emit()
 	pet_hatched.emit(id)
+	write_save()
 	return id
 
 func toggle_pet(i: int) -> void:
+	if not empire.at_boathouse():
+		return
 	if not empire.toggle_equip(i):
 		toast.emit("Only %d pets can follow you" % Catalog.PET_SLOTS, Color(1, 0.5, 0.4))
+		return
 	changed.emit()
+	write_save()
 
 func equip_best() -> void:
+	if not empire.at_boathouse():
+		return
 	empire.equip_best()
 	changed.emit()
+	write_save()
 
 func fuse(id: String) -> void:
 	var t := empire.fuse(id)
@@ -374,3 +401,4 @@ func fuse(id: String) -> void:
 		Sfx.play("fanfare", -3.0)
 		toast.emit("Fused into %s!" % Catalog.pet(t).name, Catalog.RARITIES[int(Catalog.pet(t).rarity)].color)
 		changed.emit()
+		write_save()

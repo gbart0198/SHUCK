@@ -49,7 +49,7 @@ func _ready() -> void:
 	logo.custom_minimum_size = Vector2(406, 102)
 	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	col.add_child(logo)
-	var sub := UiKit.note("One rake. One trillion in debt.", 34, UiKit.SAND)
+	var sub := UiKit.label("One rake. One trillion in debt.", UiKit.S, UiKit.SAND)
 	col.add_child(sub)
 	var w := UiKit.rule(Color(UiKit.SAND, 0.35))
 	w.size_flags_horizontal = Control.SIZE_FILL
@@ -59,7 +59,7 @@ func _ready() -> void:
 	holder = UiKit.vbox(10)
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(holder)
-	var hint := UiKit.Hint.new(22, UiKit.MUTED)
+	var hint := UiKit.Hint.new(UiKit.S, UiKit.MUTED)
 	hint.show_text("v1.0   ·   [%s] Back   ·   Made with Godot" % Settings.back_key())
 	col.add_child(hint)
 	show_page("main")
@@ -82,7 +82,7 @@ func show_page(p: String) -> void:
 		"settings": _settings()
 
 func _big(text: String, cb: Callable, color := UiKit.BLUE) -> Button:
-	var b := UiKit.button(text, cb, 24, color)
+	var b := UiKit.button(text, cb, UiKit.S, color)
 	b.custom_minimum_size = Vector2(COL_W, 58)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -113,13 +113,23 @@ func _main() -> void:
 	_big("Quit", func() -> void: quit_requested.emit(), UiKit.BTN).name = "Quit"
 
 func _detail(text: String) -> Label:
-	var l := UiKit.label(text, 15, UiKit.MUTED)
+	var l := UiKit.label(text, UiKit.XS, UiKit.MUTED)
 	l.custom_minimum_size = Vector2(COL_W, 0)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
 static func _summary(s: Dictionary) -> String:
-	return "%s  ·  Day %d  ·  %s  ·  %s  ·  %s played" % [s.name, int(s.get("day", 1)), s.zone, Num.cash(float(s.cash)), Num.duration(float(s.play_time))]
+	var stage := "Day %d" % s.day
+	if s.phase == "prep" and s.day == 1:
+		stage = "Boathouse"
+	elif s.phase in ["won", "over"]:
+		stage = "Loan cleared" if s.phase == "won" else "Run ended"
+	return "%s  ·  Run %d  ·  %s" % [s.name, s.runs, stage]
+
+static func _summary_title(s: Dictionary) -> Label:
+	var l := UiKit.title(_summary(s), UiKit.M, UiKit.CREAM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
 
 static func _ago(t: float) -> String:
 	var d := Time.get_unix_time_from_system() - t
@@ -136,7 +146,7 @@ func _page_panel(title_text: String) -> VBoxContainer:
 	holder.add_child(p)
 	var v := UiKit.vbox(10)
 	p.add_child(v)
-	v.add_child(UiKit.title(title_text, 34, UiKit.CREAM))
+	v.add_child(UiKit.title(title_text, UiKit.M, UiKit.CREAM))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -144,7 +154,7 @@ func _page_panel(title_text: String) -> VBoxContainer:
 	var body := UiKit.vbox(8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
-	var back := UiKit.button("Back", func() -> void: show_page("main"), 18, UiKit.BTN)
+	var back := UiKit.button("Back", func() -> void: show_page("main"), UiKit.S, UiKit.BTN)
 	back.custom_minimum_size = Vector2(160, 44)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	v.add_child(back)
@@ -154,7 +164,7 @@ func _load() -> void:
 	var body := _page_panel("Load save")
 	var saves := Game.store.list()
 	if saves.is_empty():
-		body.add_child(UiKit.label("No saves yet.", 18, UiKit.MUTED))
+		body.add_child(UiKit.label("No saves yet.", UiKit.S, UiKit.MUTED))
 		return
 	for s in saves:
 		var slot := int(s.slot)
@@ -168,19 +178,25 @@ func _load() -> void:
 		var info := UiKit.vbox(2)
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(info)
-		info.add_child(UiKit.title(str(s.name), 24, UiKit.CREAM))
-		info.add_child(UiKit.label("Day %d  ·  %s  ·  %s  ·  %s%s" % [int(s.get("day", 1)), s.zone, s.rank, Num.cash(float(s.cash)), ("  ·  %d Golden Shell%s" % [s.shells, "" if int(s.shells) == 1 else "s"]) if int(s.shells) > 0 else ""], 15, UiKit.MUTED))
-		info.add_child(UiKit.label("Played %s  ·  last played %s" % [Num.duration(float(s.play_time)), _ago(float(s.last_played))], 14, UiKit.MUTED))
+		info.add_child(_summary_title(s))
+		# Most important first: where + money. Rank, wins and times hide behind Details.
+		info.add_child(UiKit.label("%s  ·  %s" % [s.zone, Num.cash(float(s.cash))], UiKit.XS, UiKit.MUTED))
+		var extra := UiKit.vbox(2)
+		extra.visible = false
+		info.add_child(extra)
+		extra.add_child(UiKit.label("%s  ·  Wins: %d  ·  %d scrip" % [s.rank, s.wins, s.scrip], UiKit.XS, UiKit.MUTED))
+		extra.add_child(UiKit.label("Played %s  ·  last played %s" % [Num.duration(float(s.play_time)), _ago(float(s.last_played))], UiKit.XS, UiKit.MUTED))
 		var btns := UiKit.vbox(6)
 		btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(btns)
 		var lb := UiKit.button("Load", func() -> void:
 			if Game.load_slot(slot):
-				started.emit(), 18, UiKit.GREEN)
+				started.emit(), UiKit.S, UiKit.GREEN)
 		lb.custom_minimum_size = Vector2(140, 40)
 		btns.add_child(lb)
-		var db := UiKit.button("Delete", func() -> void: pass, 16, UiKit.RED)
+		var db := UiKit.button("Delete", func() -> void: pass, UiKit.S, UiKit.RED)
 		db.custom_minimum_size = Vector2(140, 36)
+		db.visible = false
 		db.pressed.connect(func() -> void:
 			if arming == slot:
 				Game.delete_slot(slot)
@@ -189,6 +205,18 @@ func _load() -> void:
 				arming = slot
 				db.text = "Confirm?")
 		btns.add_child(db)
+		var det := UiKit.button("Details ▸", func() -> void: pass, UiKit.XS, UiKit.BTN)
+		det.custom_minimum_size = Vector2(110, 30)
+		det.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		info.add_child(det)
+		det.pressed.connect(func() -> void:
+			extra.visible = not extra.visible
+			db.visible = extra.visible
+			if not extra.visible:
+				if arming == slot:
+					arming = -1
+				db.text = "Delete"
+			det.text = "Details ▾" if extra.visible else "Details ▸")
 
 func _settings() -> void:
 	var body := _page_panel("Settings")

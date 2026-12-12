@@ -7,6 +7,7 @@ const STALLS := {"shop": "Tackle & Tools", "crew": "the Hiring Hall", "pets": "t
 var avatar: Avatar
 var tutorial: Tutorial
 var day_lbl: Label
+var scrip_lbl: Label
 var target_lbl: Label
 var end_hint: UiKit.Hint
 var payment: UiKit.Bar
@@ -23,6 +24,7 @@ var bag_bar: UiKit.Bar
 var icon_spins: Array[Node3D] = []
 var _spin_kick := [0.0, 0.0]
 var watch: Control
+var stub: PanelContainer
 var prompt_hint: UiKit.Hint
 var bag_lbl: Label
 var meat_lbl: Label
@@ -40,7 +42,9 @@ var tip_price: Label
 var tip_note: Label
 var tip_act: UiKit.Hint
 var tip_alt: UiKit.Hint
+var tip_more: UiKit.Hint
 var tip_item: ShopItem
+var tip_extra := false
 var tip_t := 0.0
 var tip_point := Vector2.ZERO
 var ledger_title: Label
@@ -71,7 +75,7 @@ func _ready() -> void:
 	UiKit.anchor(watch, Control.PRESET_BOTTOM_LEFT, Vector2(12, -176))
 	watch.rotation = deg_to_rad(-6.0)
 	add_child(watch)
-	var stub := UiKit.kraft(14)
+	stub = UiKit.kraft(14)
 	stub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stub.custom_minimum_size = Vector2(198, 0)
 	UiKit.anchor(stub, Control.PRESET_BOTTOM_LEFT, Vector2(168, -24))
@@ -79,15 +83,17 @@ func _ready() -> void:
 	add_child(stub)
 	var column := UiKit.vbox(-4)
 	stub.add_child(column)
-	day_lbl = UiKit.tag("IN YOUR POCKET", UiKit.INK_SOFT, 12)
+	day_lbl = UiKit.tag("DAY 1", UiKit.INK_SOFT, UiKit.XS)
 	column.add_child(day_lbl)
-	bank_lbl = UiKit.title("", 40, UiKit.MONEY_INK)
+	bank_lbl = UiKit.title("", UiKit.M, UiKit.MONEY_INK)
 	column.add_child(bank_lbl)
-	target_lbl = UiKit.note("", 25, UiKit.INK)
+	scrip_lbl = UiKit.label("", UiKit.S, UiKit.INK)
+	column.add_child(scrip_lbl)
+	target_lbl = UiKit.label("", UiKit.S, UiKit.INK)
 	column.add_child(target_lbl)
 	payment = UiKit.bar(UiKit.MONEY_INK, 5)
 	column.add_child(payment)
-	end_hint = UiKit.Hint.new(23, UiKit.INK)
+	end_hint = UiKit.Hint.new(UiKit.S, UiKit.INK)
 	column.add_child(end_hint)
 	skip_bar = UiKit.bar(Color("35603f"), 5)
 	column.add_child(skip_bar)
@@ -107,7 +113,7 @@ func _ready() -> void:
 	var fill_col := UiKit.vbox(2)
 	fill_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r1.add_child(fill_col)
-	bag_lbl = _chalk(UiKit.title("", 26, UiKit.CREAM))
+	bag_lbl = _chalk(UiKit.title("", UiKit.M, UiKit.CREAM))
 	fill_col.add_child(bag_lbl)
 	bag_bar = UiKit.bar(UiKit.CREAM, 7)
 	bag_bar.custom_minimum_size.x = 110
@@ -115,9 +121,9 @@ func _ready() -> void:
 	var r2 := UiKit.hbox(10)
 	tally.add_child(r2)
 	r2.add_child(_model_icon(_meat_model(), 62))
-	meat_lbl = _chalk(UiKit.title("", 26, UiKit.CREAM))
+	meat_lbl = _chalk(UiKit.title("", UiKit.M, UiKit.CREAM))
 	r2.add_child(meat_lbl)
-	value_lbl = _chalk(UiKit.title("", 24, UiKit.GOLD))
+	value_lbl = _chalk(UiKit.title("", UiKit.M, UiKit.GOLD))
 	value_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r2.add_child(value_lbl)
 	# Announcements: a slip of paper pinned at the top of the screen.
@@ -128,14 +134,14 @@ func _ready() -> void:
 	add_child(notice_box)
 	var note_row := UiKit.hbox(12)
 	notice_box.add_child(note_row)
-	notice_title = UiKit.title("", 26, UiKit.INK)
+	notice_title = UiKit.title("", UiKit.M, UiKit.INK)
 	notice_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note_row.add_child(notice_title)
-	notice = UiKit.note("", 28, UiKit.INK)
+	notice = UiKit.label("", UiKit.S, UiKit.INK)
 	note_row.add_child(notice)
 	notice_box.hide()
 
-	# Hints: chalk handwriting straight on the view, with a wooden key tile.
+	# Hints: plain words straight on the view, with a wooden key tile.
 	prompt_box = PanelContainer.new()
 	prompt_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	UiKit.anchor(prompt_box, Control.PRESET_CENTER_BOTTOM, Vector2(0, -40))
@@ -147,9 +153,9 @@ func _ready() -> void:
 	direction = UiKit.icon("bearing", 30)
 	direction.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cue.add_child(direction)
-	prompt_hint = UiKit.Hint.new(34, UiKit.CREAM, true)
+	prompt_hint = UiKit.Hint.new(UiKit.S, UiKit.CREAM, true)
 	cue.add_child(prompt_hint)
-	distance_lbl = _chalk(UiKit.note("", 28, UiKit.SAND))
+	distance_lbl = _chalk(UiKit.label("", UiKit.S, UiKit.SAND))
 	cue.add_child(distance_lbl)
 	prompt_box.hide()
 
@@ -157,6 +163,8 @@ func _ready() -> void:
 	ledger = UiKit.paper(30)
 	ledger.custom_minimum_size = Vector2(600, 0)
 	UiKit.anchor(ledger, Control.PRESET_CENTER_BOTTOM, Vector2(-300, -36))
+	ledger.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ledger.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	ledger.rotation = deg_to_rad(-1.5)
 	var lines := Ruled.new()
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -165,10 +173,10 @@ func _ready() -> void:
 	ledger.add_child(page)
 	var top := UiKit.hbox(10)
 	page.add_child(top)
-	ledger_title = UiKit.title("Ledger", 40, UiKit.INK)
+	ledger_title = UiKit.title("Ledger", UiKit.M, UiKit.INK)
 	top.add_child(ledger_title)
 	top.add_child(UiKit.spacer())
-	ledger_head = UiKit.note("", 28, UiKit.INK_SOFT)
+	ledger_head = UiKit.tag("", UiKit.INK_SOFT, UiKit.XS)
 	ledger_head.size_flags_vertical = Control.SIZE_SHRINK_END
 	top.add_child(ledger_head)
 	ledger_rows = UiKit.vbox(0)
@@ -185,20 +193,22 @@ func _ready() -> void:
 	add_child(tip)
 	var tv := UiKit.vbox(0)
 	tip.add_child(tv)
-	tip_sub = UiKit.tag("", UiKit.INK_SOFT, 12)
+	tip_sub = UiKit.tag("", UiKit.INK_SOFT, UiKit.XS)
 	tv.add_child(tip_sub)
-	tip_title = UiKit.title("", 28, UiKit.INK)
+	tip_title = UiKit.title("", UiKit.M, UiKit.INK)
 	tv.add_child(tip_title)
 	tip_lines = UiKit.vbox(-4)
 	tv.add_child(tip_lines)
-	tip_price = UiKit.title("", 30, UiKit.MONEY_INK)
+	tip_price = UiKit.title("", UiKit.M, UiKit.MONEY_INK)
 	tv.add_child(tip_price)
-	tip_note = UiKit.note("", 23, UiKit.RUST)
+	tip_note = UiKit.label("", UiKit.S, UiKit.RUST)
 	tv.add_child(tip_note)
-	tip_act = UiKit.Hint.new(25, UiKit.INK)
+	tip_act = UiKit.Hint.new(UiKit.S, UiKit.INK)
 	tv.add_child(tip_act)
-	tip_alt = UiKit.Hint.new(23, UiKit.INK_SOFT)
+	tip_alt = UiKit.Hint.new(UiKit.S, UiKit.INK_SOFT)
 	tv.add_child(tip_alt)
+	tip_more = UiKit.Hint.new(UiKit.S, UiKit.INK_SOFT)
+	tv.add_child(tip_more)
 	tip.hide()
 	tutorial = Tutorial.new()
 	tutorial.avatar = avatar
@@ -251,8 +261,8 @@ class PocketWatch extends Control:
 		var f := UiKit.sign_font()
 		var secs := ceili(e.day_left)
 		var ink := UiKit.RUST if late else UiKit.INK
-		draw_string(f, c + Vector2(-r, -r * 0.18), "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r * 0.42), ink)
-		draw_string(f, c + Vector2(-r, r * 0.62), "Day %d" % e.day, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r * 0.3), UiKit.INK_SOFT)
+		draw_string(f, c + Vector2(-r, -r * 0.18), "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, UiKit.M, ink)
+		draw_string(f, c + Vector2(-r, r * 0.62), "Day %d" % e.day, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, UiKit.S, UiKit.INK_SOFT)
 		var hand := Vector2(cos(start + TAU * frac), sin(start + TAU * frac))
 		draw_line(c - hand * 8.0, c + hand * (r - 12.0), ink, 3.0, true)
 		draw_circle(c, 4.5, brass)
@@ -397,13 +407,14 @@ func _update_tip(dt: float) -> void:
 		tip_item = null
 		return
 	tip_t -= dt
-	if item != tip_item or tip_t <= 0.0:
+	var held := Input.is_action_pressed("ledger")
+	if item != tip_item or held != tip_extra or tip_t <= 0.0:
 		if item != tip_item:
 			tip.modulate.a = 0.0
 			Sfx.play("tick", -18.0, 1.6)
 		tip_item = item
 		tip_t = 0.15
-		_fill_tip(item.info())
+		_fill_tip(item.info(), held)
 	tip.modulate.a = minf(1.0, tip.modulate.a + dt * 8.0)
 	var p := cam.unproject_position(item.tip_anchor())
 	var sz := tip.get_combined_minimum_size()
@@ -413,19 +424,26 @@ func _update_tip(dt: float) -> void:
 	tip_point = p
 	tip.show()
 
-func _fill_tip(d: Dictionary) -> void:
+func _fill_tip(d: Dictionary, extra := false) -> void:
 	var can := bool(d.get("can", false))
+	tip_extra = extra
+	# The card is only ever pinned while stepped up to the counter (or seated at
+	# Gus's table): title, price and actions stay put, the note and one benefit show
+	# by default, the rest unfolds while the ledger key is held.
 	tip_title.text = str(d.get("title", ""))
 	tip_sub.text = str(d.get("sub", ""))
 	tip_sub.visible = tip_sub.text != ""
 	for c in tip_lines.get_children():
 		tip_lines.remove_child(c)
 		c.queue_free()
-	for line in d.get("lines", []):
-		var l := UiKit.note(str(line), 23, UiKit.INK_SOFT)
+	var all: Array = d.get("lines", [])
+	var shown: Array = all if extra else all.slice(0, 1)
+	for line in shown:
+		var l := UiKit.label(str(line), UiKit.S, UiKit.INK_SOFT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 300
 		tip_lines.add_child(l)
+	tip_lines.visible = not shown.is_empty()
 	tip_price.text = str(d.get("price", ""))
 	tip_price.visible = tip_price.text != ""
 	tip_price.add_theme_color_override("font_color", UiKit.MONEY_INK if can else UiKit.INK_SOFT)
@@ -439,20 +457,36 @@ func _fill_tip(d: Dictionary) -> void:
 	tip_alt.visible = alt != ""
 	if alt != "":
 		tip_alt.show_text("[%s] %s" % [Settings.key("use"), alt])
+	tip_more.visible = shown.size() < all.size()
+	if tip_more.visible:
+		tip_more.show_text("Hold [%s] for details" % Settings.key("ledger"))
 
 
 ## Dawn: the clock waits while you walk the stalls.
 func _dawn_view(e: Empire) -> void:
+	var pre := e.at_boathouse()
+	day_lbl.text = "RUN %d" % e.runs
 	bank_lbl.text = Num.cash(e.cash)
+	if pre:
+		scrip_lbl.text = "%d scrip (+%d)" % [e.scrip, e.run_scrip] if e.run_scrip > 0 else "%d scrip" % e.scrip
+	scrip_lbl.visible = pre
 	target_lbl.text = "owed tonight: %s" % Num.cash(e.debt_due())
 	target_lbl.add_theme_color_override("font_color", UiKit.INK)
+	payment.visible = true
 	payment.set_value(clampf(e.cash / maxf(1.0, e.debt_due()), 0, 1))
-	end_hint.visible = avatar.input_enabled
-	end_hint.show_text("Hold [%s] to start day %d" % [Settings.key("end_day"), e.day])
+	# The hold does nothing while stepped up to a counter (blocked by not at_table),
+	# so the hint waits until you step back.
+	end_hint.visible = avatar.input_enabled and not avatar.seated
+	if end_hint.visible:
+		if pre:
+			end_hint.show_text("Hold [%s] to launch" % Settings.key("end_day"))
+		else:
+			end_hint.show_text("Hold [%s] to start day %d" % [Settings.key("end_day"), e.day])
 	skip_bar.visible = skip_hold > 0.01
 	skip_bar.set_value(skip_hold / SKIP_HOLD)
 	belt.hide()
 	ledger.hide()
+	stub.show()
 	notice_left = maxf(0.0, notice_left - get_process_delta_time())
 	notice_box.visible = avatar.input_enabled and notice_left > 0
 	notice_box.modulate.a = minf(1.0, notice_left * 3.0)
@@ -465,7 +499,7 @@ func _dawn_view(e: Empire) -> void:
 		elif avatar.station != null and STALLS.has(avatar.station.kind):
 			text = "[%s] Step up to %s" % [Settings.key("use"), STALLS[avatar.station.kind]]
 		else:
-			text = "[%s] Your IOU and crew placement" % Settings.key("ledger")
+			text = "[%s] Back to the clipboard" % Settings.key("ledger")
 	prompt_box.visible = text != ""
 	if text != "":
 		prompt_hint.show_text(text, UiKit.CREAM)
@@ -526,48 +560,127 @@ func show_banner(title: String, subtitle: String, color: Color) -> void:
 		notice_left = 3.0
 		_center(notice_box)
 
+func _ledger_compact(e: Empire) -> bool:
+	var owned_types := 0
+	for c in Catalog.CREW:
+		if e.owned(str(c.id)) > 0:
+			owned_types += 1
+	var notes := 0
+	for h in e.hazards:
+		if not h.get("paid", false):
+			notes += 1
+	if e.event_id != "":
+		notes += 1
+	return owned_types >= 3 or notes >= 2 or owned_types + notes >= 4
+
 func _show_ledger(e: Empire) -> void:
-	ledger_head.text = "Day %d  ·  %s" % [e.day, e.rank_name()]
+	ledger_head.text = "Run %d  ·  Day %d  ·  %s" % [e.runs, e.day, e.rank_name()]
 	for c in ledger_rows.get_children():
 		ledger_rows.remove_child(c)
 		c.queue_free()
-	_ledger_section("Purse")
-	_ledger_line("In the bank", Num.cash(e.cash), UiKit.MONEY_INK)
-	_ledger_line("Pearls", str(e.pearls), UiKit.INK)
+	var compact := _ledger_compact(e)
+	var min_w := 940.0 if compact else 600.0
+	var note_w := 400 if compact else 520
+	ledger.custom_minimum_size.x = min_w
+	var run_p: Control = ledger_rows
+	var purse_p: Control = ledger_rows
+	var tonight_p: Control = ledger_rows
+	var crew_p: Control = ledger_rows
+	var water_p: Control = ledger_rows
+	var next_p: Control = ledger_rows
+	if compact:
+		var cols := UiKit.hbox(18)
+		ledger_rows.add_child(cols)
+		var left := UiKit.vbox(0)
+		var right := UiKit.vbox(0)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(left)
+		cols.add_child(right)
+		run_p = left
+		purse_p = left
+		tonight_p = left
+		crew_p = right
+		water_p = right
+		next_p = right
+	_ledger_run_page(e, run_p, note_w)
+	_ledger_purse_page(e, purse_p)
+	_ledger_tonight_page(e, tonight_p)
+	_ledger_crew_page(e, crew_p)
+	_ledger_water_page(e, water_p, note_w)
+	_ledger_next_page(e, next_p, note_w)
+	_fit_ledger(min_w)
+
+## Keep the paper centered above the bottom edge at its final wrapped size.
+func _fit_ledger(min_w: float) -> void:
+	ledger.custom_minimum_size.x = min_w
+	var want := ledger.get_combined_minimum_size()
+	var w := maxf(want.x, min_w)
+	var h := want.y
+	ledger.offset_left = -w * 0.5
+	ledger.offset_right = w * 0.5
+	ledger.offset_bottom = -36
+	ledger.offset_top = -36 - h
+	ledger.size = Vector2(w, h)
+
+func _ledger_run_page(e: Empire, parent: Control, note_w := 520) -> void:
+	_ledger_section_in(parent, "Run")
+	if e.run_scrip > 0:
+		_ledger_line_in(parent, "Scrip", "%d (+%d this run)" % [e.scrip, e.run_scrip], UiKit.INK)
+	else:
+		_ledger_line_in(parent, "Scrip", "%d" % e.scrip, UiKit.INK)
+	var ch := Catalog.charter(e.charter)
+	_ledger_line_in(parent, "Charter", str(ch.get("name", e.charter)), UiKit.INK)
+	_ledger_note_in(parent, str(ch.get("desc", "")), UiKit.INK_SOFT, note_w)
+
+func _ledger_purse_page(e: Empire, parent: Control) -> void:
+	_ledger_section_in(parent, "Purse")
+	_ledger_line_in(parent, "In the bank", Num.cash(e.cash), UiKit.MONEY_INK)
+	_ledger_line_in(parent, "Pearls", str(e.pearls), UiKit.INK)
 	if e.shells > 0:
-		_ledger_line("Golden shells", str(e.shells), UiKit.MONEY_INK)
-	_ledger_line("Still owed in total", Num.cash(e.loan_left), UiKit.INK_SOFT)
-	_ledger_section("Tonight")
-	_ledger_line("The shark's cut", Num.cash(e.debt_due()), Color("35603f") if e.can_skip_day() else UiKit.RUST)
+		_ledger_line_in(parent, "Golden shells", str(e.shells), UiKit.MONEY_INK)
+	_ledger_line_in(parent, "Still owed in total", Num.cash(e.loan_left), UiKit.INK_SOFT)
+
+func _ledger_tonight_page(e: Empire, parent: Control) -> void:
+	_ledger_section_in(parent, "Tonight")
+	_ledger_line_in(parent, "The shark's cut", Num.cash(e.debt_due()), Color("35603f") if e.can_skip_day() else UiKit.RUST)
 	var order := "Delivered!" if e.hand_delivered >= Catalog.ORDER_SIZE else "%d / %d meat  ·  %s tip" % [e.hand_delivered, Catalog.ORDER_SIZE, Num.cash(e.order_tip())]
-	_ledger_line("Kitchen order", order, Color("35603f") if e.hand_delivered >= Catalog.ORDER_SIZE else UiKit.INK)
-	if not e.crew.is_empty():
-		_ledger_section("Crew  ·  %s a minute" % Num.cash(e.passive_income() * 60.0))
-		var asg := e.assignment()
-		for c in Catalog.CREW:
-			var id := str(c.id)
-			if e.owned(id) == 0:
-				continue
-			var working := 0.0
-			for z in e.zones_unlocked:
-				working += float(asg[id][z]) * e.hazard_mult(id, z)
-			var rate := e.unit_rate(id) * e.crew_mult() * working
-			_ledger_line("%s  %d / %d" % [c.name, e.owned(id), e.total_slots(id)], Num.rate(rate) if rate > 0 else "Idle", UiKit.INK if rate > 0 else UiKit.INK_SOFT)
-		_ledger_line("Bins  ·  crates", "%s  ·  %s" % [Num.short(e.bin_total()), Num.short(e.crate_total())], UiKit.INK)
-		if e.rally_left > 0:
-			_ledger_line("All hands!", "+50%%  ·  %ds" % ceili(e.rally_left), Color("35603f"))
+	_ledger_line_in(parent, "Kitchen order", order, Color("35603f") if e.hand_delivered >= Catalog.ORDER_SIZE else UiKit.INK)
+
+func _ledger_crew_page(e: Empire, parent: Control) -> void:
+	if e.crew.is_empty():
+		return
+	_ledger_section_in(parent, "Crew  ·  %s a minute" % Num.cash(e.passive_income() * 60.0))
+	var asg := e.assignment()
+	for c in Catalog.CREW:
+		var id := str(c.id)
+		if e.owned(id) == 0:
+			continue
+		var working := 0.0
+		for z in e.zones_unlocked:
+			working += float(asg[id][z]) * e.hazard_mult(id, z)
+		var rate := e.unit_rate(id) * e.crew_mult() * working
+		_ledger_line_in(parent, "%s  %d / %d" % [c.name, e.owned(id), e.total_slots(id)], Num.rate(rate) if rate > 0 else "Idle", UiKit.INK if rate > 0 else UiKit.INK_SOFT)
+	_ledger_line_in(parent, "Bins  ·  crates", "%s  ·  %s" % [Num.short(e.bin_total()), Num.short(e.crate_total())], UiKit.INK)
+	if e.rally_left > 0:
+		_ledger_line_in(parent, "All hands!", "+50%%  ·  %ds" % ceili(e.rally_left), Color("35603f"))
+
+func _ledger_water_page(e: Empire, parent: Control, note_w := 520) -> void:
 	var notes: Array = []
 	for h in e.hazards:
 		if not h.get("paid", false):
 			notes.append([e.hazard_text(h), UiKit.RUST])
 	if e.event_id != "":
 		notes.append(["%s  ·  %ds left" % [e.event_id.capitalize(), ceili(e.event_left)], UiKit.MONEY_INK])
-	if not notes.is_empty():
-		_ledger_section("On the water")
-		for n in notes:
-			_ledger_note(str(n[0]), n[1])
-	_ledger_section("Next")
-	_ledger_note(e.next_goal(), UiKit.INK)
+	if notes.is_empty():
+		return
+	_ledger_section_in(parent, "On the water")
+	for n in notes:
+		_ledger_note_in(parent, str(n[0]), n[1], note_w)
+
+func _ledger_next_page(e: Empire, parent: Control, note_w := 520) -> void:
+	_ledger_section_in(parent, "Next")
+	_ledger_note_in(parent, e.next_goal(), UiKit.INK, note_w)
 
 func _ledger_keys() -> void:
 	for c in ledger_keys.get_children():
@@ -576,29 +689,29 @@ func _ledger_keys() -> void:
 	for k in [["menu_map", "Map"], ["", "Pause"]]:
 		var cap := UiKit.input_icon(k[0], 38) if k[0] != "" else UiKit.name_icon(Settings.pause_key(), 38)
 		ledger_keys.add_child(cap)
-		ledger_keys.add_child(UiKit.note(k[1], 24, UiKit.INK_SOFT))
+		ledger_keys.add_child(UiKit.label(k[1], UiKit.S, UiKit.INK_SOFT))
 		ledger_keys.add_child(UiKit.spacer(4))
 
-func _ledger_section(text: String) -> void:
-	var l := UiKit.title(text, 22, UiKit.INK)
-	if ledger_rows.get_child_count() > 0:
-		ledger_rows.add_child(UiKit.spacer(0, 6))
-	ledger_rows.add_child(l)
+func _ledger_section_in(parent: Control, text: String) -> void:
+	var l := UiKit.title(text, UiKit.M, UiKit.INK)
+	if parent.get_child_count() > 0:
+		parent.add_child(UiKit.spacer(0, 6))
+	parent.add_child(l)
 
-func _ledger_line(name: String, value: String, color: Color) -> void:
+func _ledger_line_in(parent: Control, name: String, value: String, color: Color) -> void:
 	var row := UiKit.hbox(8)
-	ledger_rows.add_child(row)
+	parent.add_child(row)
 	row.add_child(UiKit.spacer(12, 0))
 	row.get_child(0).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	row.add_child(UiKit.note(name, 26, UiKit.INK))
+	row.add_child(UiKit.label(name, UiKit.S, UiKit.INK))
 	row.add_child(UiKit.spacer())
-	row.add_child(UiKit.note(value, 27, color))
+	row.add_child(UiKit.label(value, UiKit.S, color))
 
-func _ledger_note(text: String, color: Color) -> void:
-	var l := UiKit.note(text, 25, color)
+func _ledger_note_in(parent: Control, text: String, color: Color, width := 520) -> void:
+	var l := UiKit.label(text, UiKit.S, color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 520
-	ledger_rows.add_child(l)
+	l.custom_minimum_size.x = width
+	parent.add_child(l)
 ## Everything the ledger currently says, for tests.
 func ledger_text() -> String:
 	var parts: Array[String] = []
@@ -620,24 +733,28 @@ func _process(dt: float) -> void:
 	_feedback(dt, e)
 	var seconds := ceili(e.day_left)
 	var covered := e.can_skip_day()
+	day_lbl.text = "RUN %d" % e.runs
 	bank_lbl.text = Num.cash(e.cash)
+	scrip_lbl.visible = false
 	target_lbl.text = "of %s due tonight" % Num.cash(e.debt_due()) if not covered else "Paid up for tonight!"
 	target_lbl.add_theme_color_override("font_color", Color("35603f") if covered else UiKit.INK)
+	payment.visible = not covered
 	payment.set_value(clampf(e.cash / maxf(1.0, e.debt_due()), 0, 1))
 	end_hint.visible = covered and not at_table
 	end_hint.show_text("Hold [%s] to call it a day" % Settings.key("end_day"))
 	skip_bar.visible = skip_hold > 0.01
 	skip_bar.set_value(skip_hold / SKIP_HOLD)
 
-	var reading := avatar.input_enabled and Input.is_action_pressed("ledger")
-	ledger.visible = reading
+	var ledger_held := avatar.input_enabled and Input.is_action_pressed("ledger")
+	# While a counter card is pinned the hold belongs to it (extra lines above):
+	# the full ledger stays away so the two never overlap.
+	ledger.visible = ledger_held and not tip.visible
+	stub.visible = not ledger.visible
+	var reading := ledger.visible
 	if reading:
 		if ledger_t <= 0.0:
 			_ledger_keys()
 			_show_ledger(e)
-			var tall := ledger.get_combined_minimum_size().y
-			ledger.offset_bottom = -36
-			ledger.offset_top = -36 - tall
 			UiKit.drop_in(ledger, Vector2(0, 160), -1.5)
 			Sfx.play("swing", -12.0, 1.4)
 		ledger_t -= dt
@@ -658,7 +775,7 @@ func _process(dt: float) -> void:
 	bag_bar.set_value(float(e.bag_count()) / maxf(1.0, float(e.bag_capacity())))
 	meat_lbl.text = str(e.meat_count)
 	value_lbl.visible = e.meat_count > 0
-	value_lbl.text = Num.cash(e.meat_value * e.cash_mult())
+	value_lbl.text = Num.cash(e.meat_value * e.hand_mult())
 	belt.offset_left = belt.offset_right - belt.get_combined_minimum_size().x
 	sale_left = maxf(0.0, sale_left - dt)
 	var zone := WorldBuilder.zone_at(avatar.global_position.x)
@@ -693,11 +810,7 @@ func _prompt() -> String:
 	if shucking:
 		return "[%s] Tap when the marker hits gold" % act if e.perfect_streak == 0 else ""
 	if sale_left > 0.0:
-		var detail := "Order %d / %d" % [e.hand_delivered, Catalog.ORDER_SIZE]
-		if e.can_skip_day():
-			detail = "Tonight’s payment covered"
-		elif e.hand_delivered >= Catalog.ORDER_SIZE:
-			detail = "%s left for tonight" % Num.cash(e.debt_short())
+		var detail := "Order %d / %d" % [e.hand_delivered, Catalog.ORDER_SIZE] if e.hand_delivered < Catalog.ORDER_SIZE else "Order delivered!"
 		var settle := clampf((2.15 - sale_left) / 0.28, 0.0, 1.0)
 		var shown := last_sale * (1.0 - pow(1.0 - settle, 3.0))
 		return "+%s   ·   %s" % [Num.cash(shown), detail]
@@ -705,11 +818,11 @@ func _prompt() -> String:
 	if st != null:
 		match st.kind:
 			"bin":
-				return "[%s] Deposit bucket" % act if e.has_oysters() else "Dock Bin"
+				return "[%s] Deposit bucket" % act if e.has_oysters() else ""
 			"shop", "crew", "pets", "reshell":
-				return "[%s] Step up to %s" % [use, STALLS.get(st.kind, "the counter")]
+				return "[%s] Browse %s" % [use, STALLS.get(st.kind, "the counter")]
 			"gamble":
-				return "[%s] Sit with Old Gus" % use if e.gamble_max() >= 1 else "Old Gus wants to see some cash first."
+				return "[%s] Sit with Old Gus" % use if e.gamble_max() >= 1 else ""
 			"gate":
 				if not e.can_enter(st.zone_i):
 					return "%s   ·   %s at dawn" % [Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
@@ -827,17 +940,17 @@ func _draw_meter(s: Vector2, e: Empire) -> void:
 				draw_circle(point, 6.0 + glow * 2.0, UiKit.GOLD)
 			else:
 				draw_arc(point, 5.5, 0, TAU, 16, Color(UiKit.CREAM, 0.6), 1.6, true)
-	var hand := UiKit.hand()
+	var body_font := UiKit.font()
+	var head_font := UiKit.sign_font()
 	if rally_pulse > 0.0 and e.rally_left > 0.0:
 		var alpha := minf(1.0, rally_pulse * 4.0)
 		var cue := "All hands! Crew +50%%  ·  %ds" % ceili(e.rally_left)
-		draw_string_outline(hand, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, 28, 6, Color(0.02, 0.04, 0.05, 0.7 * alpha))
-		draw_string(hand, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, 28, Color(UiKit.GREEN, alpha))
+		draw_string_outline(body_font, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, UiKit.S, 6, Color(0.02, 0.04, 0.05, 0.7 * alpha))
+		draw_string(body_font, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, UiKit.S, Color(UiKit.GREEN, alpha))
 	if e.perfect_streak >= 1:
-		var fs := int(34 + 6.0 * pf)
 		var txt := ("Perfect ×%d" % e.perfect_streak) + (("  ·  %d per crack" % e.streak_batch()) if e.streak_batch() > 1 else "")
-		draw_string_outline(hand, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, 7, Color(0.02, 0.04, 0.05, 0.7))
-		draw_string(hand, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, UiKit.GOLD.lerp(Color.WHITE, pf * 0.4))
+		draw_string_outline(head_font, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, UiKit.M, 7, Color(0.02, 0.04, 0.05, 0.7))
+		draw_string(head_font, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, UiKit.M, UiKit.GOLD.lerp(Color.WHITE, pf * 0.4))
 ## Soft colored glow around the screen edges (fades to clear toward the middle).
 func _draw_vignette(s: Vector2, col: Color, depth: float) -> void:
 	var clear := Color(col, 0.0)

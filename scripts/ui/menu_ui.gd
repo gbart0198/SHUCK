@@ -1,27 +1,22 @@
 extends Control
 class_name MenuUI
-## One big tabbed window: SHOP · CREW · PETS · RE-SHELL · MAP.
+## The map is the only live page. All permanent goods belong at physical counters.
 ## Rows keep a refresh callable so prices/affordability update live without rebuilding.
 
 signal closed
 signal teleport(zone_i: int)
 signal start_day
 
-const TABS := [["map", "Map", UiKit.GREEN]]
-
-var tab := "shop"
+var tab := "map"
 var list: VBoxContainer
 var header: Label
 var sub: Label
 var cash_chip: PanelContainer
-var pearl_chip: PanelContainer
-var tab_buttons: Dictionary = {}
 var refreshers: Array[Callable] = []
 var refresh_t := 0.0
 var pet_count := -1
 ## Buttons that spend money: only live at dawn (Empire.shop_open). Locked while the day runs.
 var spend_buttons: Array[Button] = []
-var shut_lbl: Label
 var start_b: Button
 var close_b: Button
 
@@ -44,18 +39,12 @@ func _ready() -> void:
 	win.add_child(v)
 	var top := UiKit.hbox(8)
 	v.add_child(top)
-	for t in TABS:
-		var id: String = t[0]
-		var b := UiKit.button(str(t[1]), func() -> void: show_tab(id), 17, t[2])
-		b.custom_minimum_size = Vector2(112, 50)
-		top.add_child(b)
-		tab_buttons[id] = [b, t[2]]
 	top.add_child(UiKit.spacer())
 	# at dawn the window only closes by starting the day
-	start_b = UiKit.button("Start day", func() -> void: start_day.emit(), 20, UiKit.GREEN)
+	start_b = UiKit.button("Start day", func() -> void: start_day.emit(), UiKit.S, UiKit.GREEN)
 	start_b.custom_minimum_size = Vector2(170, 50)
 	top.add_child(start_b)
-	close_b = UiKit.button("Close", close, 17, UiKit.RED)
+	close_b = UiKit.button("Close", close, UiKit.S, UiKit.RED)
 	close_b.custom_minimum_size = Vector2(54, 50)
 	top.add_child(close_b)
 	var head := UiKit.hbox(12)
@@ -63,22 +52,17 @@ func _ready() -> void:
 	var hv := UiKit.vbox(0)
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(hv)
-	header = UiKit.title("", 44, UiKit.CREAM)
+	header = UiKit.title("", UiKit.L, UiKit.CREAM)
 	hv.add_child(header)
-	sub = UiKit.note("", 26, UiKit.SAND)
+	sub = UiKit.label("", UiKit.S, UiKit.SAND)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hv.add_child(sub)
 	var chips := UiKit.vbox(6)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	head.add_child(chips)
-	cash_chip = UiKit.chip("", UiKit.GOLD, 22)
+	cash_chip = UiKit.chip("", UiKit.GOLD, UiKit.M)
 	cash_chip.size_flags_horizontal = Control.SIZE_SHRINK_END
 	chips.add_child(cash_chip)
-	pearl_chip = UiKit.chip("", UiKit.CREAM, 16)
-	pearl_chip.size_flags_horizontal = Control.SIZE_SHRINK_END
-	chips.add_child(pearl_chip)
-	shut_lbl = UiKit.note("Look all you like. We sell at dawn.", 26, UiKit.RED)
-	v.add_child(shut_lbl)
 	v.add_child(UiKit.rule())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -124,25 +108,22 @@ func _process(dt: float) -> void:
 func _refresh() -> void:
 	if cash_chip:
 		UiKit.set_chip(cash_chip, Num.cash(Game.empire.cash))
-		UiKit.set_chip(pearl_chip, "%s pearls" % Num.short(float(Game.empire.pearls)))
 	for r in refreshers:
 		r.call()
 	var open := Game.empire.shop_open()
 	start_b.visible = Game.empire.phase == "prep"
 	close_b.visible = not start_b.visible
 	if start_b.visible:
-		start_b.text = "Start day %d" % Game.empire.day
-	shut_lbl.visible = not open
+		start_b.text = "Start run %d" % Game.empire.runs if Game.empire.at_boathouse() else "Start day %d" % Game.empire.day
 	if not open:
 		for b in spend_buttons:
 			if is_instance_valid(b):
 				b.disabled = true
 
 func show_tab(id: String) -> void:
+	if id != "map":
+		return
 	tab = id
-	for k in tab_buttons.keys():
-		var tb: Button = tab_buttons[k][0]
-		UiKit.tab_style(tb, k == id)
 	sub.text = ""
 	refreshers.clear()
 	spend_buttons.clear()
@@ -172,25 +153,31 @@ func _row(title: String, color: Color) -> Dictionary:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(v)
-	var t := UiKit.title(title, 26, UiKit.CREAM)
+	var t := UiKit.title(title, UiKit.M, UiKit.CREAM)
 	v.add_child(t)
-	var d := UiKit.note("", 24, UiKit.MUTED)
+	var d := UiKit.label("", UiKit.S, UiKit.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(d)
 	return {"panel": p, "h": h, "v": v, "title": t, "desc": d}
 
 func _buy_button(row: Dictionary, cb: Callable) -> Button:
-	var b := UiKit.button("", cb, 24, UiKit.GREEN)
+	var b := _travel_button(row, cb)
+	spend_buttons.append(b)
+	return b
+
+## Travel buttons are not spending: _refresh never blanket-disables them.
+## Each row's refresher owns its disabled state (gates stay dawn-only).
+func _travel_button(row: Dictionary, cb: Callable) -> Button:
+	var b := UiKit.button("", cb, UiKit.S, UiKit.GREEN)
 	b.add_theme_color_override("font_color", UiKit.GOLD)
 	b.add_theme_color_override("font_hover_color", UiKit.GOLD)
-	spend_buttons.append(b)
 	b.custom_minimum_size = Vector2(220, 60)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	(row.h as HBoxContainer).add_child(b)
 	return b
 
 func _section(text: String) -> void:
-	var l := UiKit.tag(text, UiKit.SAND, 14)
+	var l := UiKit.tag(text, UiKit.SAND)
 	list.add_child(UiKit.spacer(0, 4))
 	list.add_child(l)
 
@@ -269,11 +256,11 @@ func _crew_row(c: Dictionary) -> void:
 	var col := UiKit.vbox(6)
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	(row.h as HBoxContainer).add_child(col)
-	var hire_b := UiKit.button("", func() -> void: Game.hire(id), 18, UiKit.GREEN)
+	var hire_b := UiKit.button("", func() -> void: Game.hire(id), UiKit.S, UiKit.GREEN)
 	hire_b.custom_minimum_size = Vector2(250, 44)
 	spend_buttons.append(hire_b)
 	col.add_child(hire_b)
-	var train_b := UiKit.button("", func() -> void: Game.train(id), 18, UiKit.ORANGE)
+	var train_b := UiKit.button("", func() -> void: Game.train(id), UiKit.S, UiKit.ORANGE)
 	train_b.custom_minimum_size = Vector2(250, 44)
 	spend_buttons.append(train_b)
 	col.add_child(train_b)
@@ -311,7 +298,7 @@ func _pets() -> void:
 	pet_count = e.pets.size()
 	header.text = "Clam hatchery"
 	sub.text = "Spend pearls (found while shucking) to crack Mystery Clams. Pets multiply ALL cash. Up to %d follow you; fuse 3 of the same pet into the next rarity." % Catalog.PET_SLOTS
-	var pl := UiKit.title("", 24, UiKit.CREAM)
+	var pl := UiKit.title("", UiKit.M, UiKit.CREAM)
 	list.add_child(pl)
 	refreshers.append(func() -> void:
 		pl.text = "Pearls: %s     Pet bonus: x%s" % [Num.short(float(Game.empire.pearls)), Num.short(Game.empire.pet_mult())])
@@ -319,7 +306,7 @@ func _pets() -> void:
 	list.add_child(clams)
 	for c in Catalog.CLAMS:
 		var cid := str(c.id)
-		var b := UiKit.button("", func() -> void: Game.hatch(cid), 20, UiKit.PINK if cid == "common" else (UiKit.PURPLE if cid == "rare" else Color(0.9, 0.2, 0.35)))
+		var b := UiKit.button("", func() -> void: Game.hatch(cid), UiKit.S, UiKit.PINK if cid == "common" else (UiKit.PURPLE if cid == "rare" else Color(0.9, 0.2, 0.35)))
 		b.custom_minimum_size = Vector2(300, 80)
 		spend_buttons.append(b)
 		clams.add_child(b)
@@ -328,13 +315,13 @@ func _pets() -> void:
 			b.disabled = Game.empire.pearls < int(c.cost))
 	var tools := UiKit.hbox(10)
 	list.add_child(tools)
-	tools.add_child(UiKit.button("Equip best", func() -> void: Game.equip_best(), 20, UiKit.GREEN))
+	tools.add_child(UiKit.button("Equip best", func() -> void: Game.equip_best(), UiKit.S, UiKit.GREEN))
 	# odds
-	var odds := UiKit.label(_odds_text(), 16, UiKit.MUTED)
+	var odds := UiKit.label(_odds_text(), UiKit.XS, UiKit.MUTED)
 	odds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	list.add_child(odds)
 	if e.pets.is_empty():
-		list.add_child(UiKit.label("No pets yet. Shuck oysters to find pearls!", 22))
+		list.add_child(UiKit.label("No pets yet. Shuck oysters to find pearls!", UiKit.S))
 		return
 	# owned: grouped counts with fuse
 	var counts := {}
@@ -350,7 +337,7 @@ func _pets() -> void:
 		var pd := Catalog.pet(pid)
 		var idx := i
 		var rar: Dictionary = Catalog.RARITIES[int(pd.rarity)]
-		var b := UiKit.button("", func() -> void: Game.toggle_pet(idx), 20, UiKit.BORDER)
+		var b := UiKit.button("", func() -> void: Game.toggle_pet(idx), UiKit.S, UiKit.BORDER)
 		b.custom_minimum_size = Vector2(470, 64)
 		b.add_theme_color_override("font_color", rar.color)
 		b.add_theme_color_override("font_hover_color", rar.color)
@@ -366,7 +353,7 @@ func _pets() -> void:
 	for pid in counts.keys():
 		if int(counts[pid]) >= 3 and int(Catalog.pet(str(pid)).rarity) < Catalog.RARITIES.size() - 1:
 			var fid := str(pid)
-			fuse_row.add_child(UiKit.button("Fuse three %s" % Catalog.pet(fid).name, func() -> void: Game.fuse(fid), 18, UiKit.PURPLE))
+			fuse_row.add_child(UiKit.button("Fuse three %s" % Catalog.pet(fid).name, func() -> void: Game.fuse(fid), UiKit.S, UiKit.PURPLE))
 
 func _odds_text() -> String:
 	var lines: Array[String] = []
@@ -385,9 +372,9 @@ func _odds_text() -> String:
 func _reshell() -> void:
 	header.text = "Pearl merchant"
 	sub.text = "Sell the whole operation for a Golden Shell. The cost grows x6 each time."
-	var lose := UiKit.label("You LOSE:  cash, upgrades, crew + training, robots, zones.", 19, UiKit.CREAM)
+	var lose := UiKit.label("You LOSE:  cash, upgrades, crew + training, robots, zones.", UiKit.S, UiKit.CREAM)
 	list.add_child(lose)
-	var keep := UiKit.label("You KEEP:  pets, pearls, Golden Shells, your rank.   Each Golden Shell: +50% cash forever.", 19, UiKit.GREEN)
+	var keep := UiKit.label("You KEEP:  pets, pearls, Golden Shells, your rank.   Each Golden Shell: +50% cash forever.", UiKit.S, UiKit.GREEN)
 	keep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	list.add_child(keep)
 	var row := _row("Golden Shells", UiKit.GOLD)
@@ -407,18 +394,31 @@ func _reshell() -> void:
 		b.disabled = not e.can_reshell())
 
 func _map() -> void:
-	header.text = "Along the coast"
-	sub.text = "Travel to any open beach. Unlock the next gate at dawn."
+	header.text = "Travel"
+	sub.text = ""
+	# One click reveals today's value, oyster and hp for every beach.
+	var show := {"on": false}
+	var details: Array[Label] = []
+	var toggle := UiKit.button("Beach details ▸", func() -> void: pass, UiKit.XS, UiKit.BTN)
+	toggle.custom_minimum_size = Vector2(170, 32)
+	toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	list.add_child(toggle)
+	toggle.pressed.connect(func() -> void:
+		show.on = not show.on
+		toggle.text = "Beach details ▾" if show.on else "Beach details ▸"
+		for d in details:
+			d.visible = show.on)
 	for i in Catalog.ZONES.size():
 		var z := Catalog.zone(i)
 		var zi := i
 		var row := _row(str(z.name), z.accent)
-		var b := _buy_button(row, func() -> void:
+		details.append(row.desc)
+		row.desc.visible = false
+		var b := _travel_button(row, func() -> void:
 			var e := Game.empire
 			if e.can_enter(zi):
 				teleport.emit(zi)
-				if e.phase != "prep":
-					close()
+				close()
 			else:
 				Game.unlock_zone(zi))
 		refreshers.append(func() -> void:
@@ -430,7 +430,7 @@ func _map() -> void:
 				UiKit.paint(b, UiKit.GREEN)
 			elif zi == e.zones_unlocked:
 				b.text = "Unlock   %s" % Num.cash(e.zone_cost(zi))
-				b.disabled = e.cash < e.zone_cost(zi) or not e.shop_open()
+				b.disabled = e.cash < e.zone_cost(zi) or not e.between_days()
 				UiKit.paint(b, UiKit.ORANGE)
 			else:
 				b.text = "Locked"
@@ -469,7 +469,7 @@ func _shark() -> void:
 	list.add_child(pay)
 	for share in [0.25, 0.5, 1.0]:
 		var s: float = share
-		var b := UiKit.button("", func() -> void: Game.pay_loan(floor(Game.empire.cash * s)), 18, UiKit.GOLD)
+		var b := UiKit.button("", func() -> void: Game.pay_loan(floor(Game.empire.cash * s)), UiKit.S, UiKit.GOLD)
 		b.custom_minimum_size = Vector2(250, 50)
 		spend_buttons.append(b)
 		pay.add_child(b)
@@ -479,7 +479,7 @@ func _shark() -> void:
 			b.disabled = amt <= 0.0)
 	_section("TODAY'S SHENANIGANS")
 	if e.hazards.is_empty():
-		var calm := UiKit.label("A quiet day. Suspiciously quiet." if e.day >= Catalog.HAZARD_FROM else "Nothing's going wrong yet. Trouble starts around day %d." % Catalog.HAZARD_FROM, 19, UiKit.MUTED)
+		var calm := UiKit.label("A quiet day. Suspiciously quiet." if e.day >= Catalog.HAZARD_FROM else "Nothing's going wrong yet. Trouble starts around day %d." % Catalog.HAZARD_FROM, UiKit.XS, UiKit.MUTED)
 		list.add_child(calm)
 	for i in e.hazards.size():
 		var idx := i
@@ -503,13 +503,13 @@ func _shark() -> void:
 					var c := em.hazard_fix_cost(hh)
 					b.text = "%s  %s" % ["Pizza" if str(hh.id) == "strike" else "Repair", Num.cash(c)]
 					b.disabled = em.cash < c)
-	var odds := UiKit.label("", 15, UiKit.MUTED)
+	var odds := UiKit.label("", UiKit.XS, UiKit.MUTED)
 	list.add_child(odds)
 	refreshers.append(func() -> void:
 		var em := Game.empire
 		odds.text = "Odds of trouble tomorrow: %d%%.   Best run: %d days  ·  Run #%d%s" % [int(Catalog.hazard_chance(em.day + 1) * 100.0), em.best_day, em.runs, ("  ·  Loans cleared: %d" % em.wins) if em.wins > 0 else ""])
 	if e.phase == "prep":
-		var go := UiKit.button("", func() -> void: start_day.emit(), 26, UiKit.GREEN)
+		var go := UiKit.button("", func() -> void: start_day.emit(), UiKit.S, UiKit.GREEN)
 		go.custom_minimum_size = Vector2(0, 70)
 		list.add_child(UiKit.spacer(0, 6))
 		list.add_child(go)
@@ -523,11 +523,11 @@ func _beaches() -> void:
 	sub.text = "Assign crews at dawn. Unassigned workers fill your most valuable beach first."
 	var top := UiKit.hbox(10)
 	list.add_child(top)
-	var idle_lbl := UiKit.label("", 17, UiKit.SAND)
+	var idle_lbl := UiKit.label("", UiKit.S, UiKit.SAND)
 	idle_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	idle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(idle_lbl)
-	var auto := UiKit.button("Auto-place all", func() -> void: Game.alloc_reset(), 18, UiKit.BLUE)
+	var auto := UiKit.button("Auto-place all", func() -> void: Game.alloc_reset(), UiKit.S, UiKit.BLUE)
 	auto.custom_minimum_size = Vector2(220, 46)
 	spend_buttons.append(auto)
 	top.add_child(auto)
@@ -541,7 +541,7 @@ func _beaches() -> void:
 		idle_lbl.text = ("Idle (not placed): " + ", ".join(parts)) if not parts.is_empty() else "Everyone has a beach."
 		auto.disabled = not em.shop_open() or em.alloc.is_empty())
 	if e.crew.is_empty():
-		list.add_child(UiKit.label("No crew yet. Hire some in CREW at dawn.", 20, UiKit.MUTED))
+		list.add_child(UiKit.label("No crew yet. Hire some in CREW at dawn.", UiKit.S, UiKit.MUTED))
 	for zi in range(e.zones_unlocked - 1, -1, -1):
 		var z := Catalog.zone(zi)
 		var row := _row(str(z.name), z.accent)
@@ -567,17 +567,17 @@ func _beaches() -> void:
 				continue
 			var cell := UiKit.hbox(4)
 			flow.add_child(cell)
-			var who := UiKit.label(str(c.name), 16, UiKit.CREAM)
+			var who := UiKit.label(str(c.name), UiKit.XS, UiKit.CREAM)
 			cell.add_child(who)
-			var minus := UiKit.button("-", func() -> void: Game.alloc_move(id, zone_i, -1), 18, UiKit.RED)
+			var minus := UiKit.button("-", func() -> void: Game.alloc_move(id, zone_i, -1), UiKit.S, UiKit.RED)
 			minus.custom_minimum_size = Vector2(38, 34)
 			spend_buttons.append(minus)
 			cell.add_child(minus)
-			var count := UiKit.label("", 16, UiKit.SAND)
+			var count := UiKit.label("", UiKit.XS, UiKit.SAND)
 			count.custom_minimum_size = Vector2(54, 0)
 			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			cell.add_child(count)
-			var plus := UiKit.button("+", func() -> void: Game.alloc_move(id, zone_i, 1), 18, UiKit.GREEN)
+			var plus := UiKit.button("+", func() -> void: Game.alloc_move(id, zone_i, 1), UiKit.S, UiKit.GREEN)
 			plus.custom_minimum_size = Vector2(38, 34)
 			spend_buttons.append(plus)
 			cell.add_child(plus)

@@ -2,14 +2,14 @@ extends RefCounted
 class_name Fx
 ## Juice: floating numbers, coin bursts, sparkles. All tween-driven, all self-freeing.
 
-static func float_text(parent: Node, pos: Vector3, text: String, color := Color(1, 0.9, 0.3), size := 64, rise := 2.2, life := 1.1) -> void:
+static func float_text(parent: Node, pos: Vector3, text: String, color := Color(1, 0.9, 0.3), rise := 2.2, life := 1.1) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
 	var l := Label3D.new()
 	l.text = text
 	l.font = UiKit.bold()
-	l.font_size = size
-	l.outline_size = int(size * 0.12)
+	l.font_size = UiKit.WORLD
+	l.outline_size = int(UiKit.WORLD * 0.12)
 	l.modulate = color
 	l.outline_modulate = Color("0d2226")
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED

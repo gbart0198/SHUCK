@@ -49,8 +49,8 @@ func add_tag() -> void:
 	card.add_child(MeshFactory.box(Vector3(0.21, 0.075, 0.008), Color("c69d69"), Vector3(0, 0.038, 0)))
 	tag_label = Label3D.new()
 	tag_label.font = UiKit.sign_font()
-	tag_label.font_size = 40
-	tag_label.pixel_size = 0.0016
+	tag_label.font_size = UiKit.WORLD
+	tag_label.pixel_size = 0.001
 	tag_label.modulate = Color("203b4a")
 	tag_label.outline_size = 0
 	tag_label.double_sided = false
@@ -104,4 +104,4 @@ func _process(dt: float) -> void:
 			tag_label.text = t
 			# shrink the lettering until it fits on the card
 			var w := tag_label.font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_label.font_size).x
-			tag_label.pixel_size = minf(0.0016, 0.18 / maxf(1.0, w))
+			tag_label.pixel_size = minf(0.001, 0.18 / maxf(1.0, w))

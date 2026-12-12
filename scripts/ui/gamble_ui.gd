@@ -41,24 +41,24 @@ func _ready() -> void:
 	p.add_child(v)
 	var head := UiKit.hbox(10)
 	v.add_child(head)
-	head.add_child(UiKit.title(Gamble.NAME, 30, UiKit.CREAM))
+	head.add_child(UiKit.title(Gamble.NAME, UiKit.M, UiKit.CREAM))
 	head.add_child(UiKit.rule(Color(UiKit.SAND, 0.4), 1, 26))
-	quip_lbl = UiKit.note("", 30, UiKit.SAND)
+	quip_lbl = UiKit.label("", UiKit.S, UiKit.SAND)
 	quip_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(quip_lbl)
-	leave_b = UiKit.button("", leave, 15, UiKit.BTN)
+	leave_b = UiKit.button("", leave, UiKit.S, UiKit.BTN)
 	leave_b.custom_minimum_size = Vector2(170, 36)
 	head.add_child(leave_b)
 	game_row = UiKit.hbox(8)
 	v.add_child(game_row)
 	for g in Gamble.GAMES:
 		var gid: String = g[0]
-		var b := UiKit.button(str(g[1]).capitalize(), func() -> void: pick_game(gid), 17, UiKit.BLUE)
+		var b := UiKit.button(str(g[1]).capitalize(), func() -> void: pick_game(gid), UiKit.S, UiKit.BLUE)
 		b.custom_minimum_size = Vector2(170, 42)
 		game_row.add_child(b)
 		game_buttons[gid] = b
-	rules_lbl = UiKit.note("", 23, UiKit.MUTED)
+	rules_lbl = UiKit.label("", UiKit.S, UiKit.MUTED)
 	rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(rules_lbl)
 	v.add_child(UiKit.rule(Color("3f5858")))
@@ -67,19 +67,19 @@ func _ready() -> void:
 	var bv := UiKit.vbox(0)
 	bv.custom_minimum_size = Vector2(166, 0)
 	bet_row.add_child(bv)
-	bv.add_child(UiKit.tag("YOUR BET", UiKit.SAND, 14))
-	bet_lbl = UiKit.title("", 40, UiKit.GOLD)
+	bv.add_child(UiKit.tag("YOUR BET", UiKit.SAND))
+	bet_lbl = UiKit.title("", UiKit.L, UiKit.GOLD)
 	bv.add_child(bet_lbl)
 	share_row = UiKit.hbox(6)
 	share_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bet_row.add_child(share_row)
 	for s in SHARES:
 		var k: float = s[0]
-		var b := UiKit.button(s[1], func() -> void: set_share(k), 15, UiKit.BTN)
+		var b := UiKit.button(s[1], func() -> void: set_share(k), UiKit.S, UiKit.BTN)
 		b.custom_minimum_size = Vector2(90, 40)
 		share_row.add_child(b)
 		share_buttons.append(b)
-	max_lbl = UiKit.label("", 16, UiKit.MUTED)
+	max_lbl = UiKit.label("", UiKit.XS, UiKit.MUTED)
 	max_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	max_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	max_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -91,10 +91,10 @@ func _ready() -> void:
 	var mv := UiKit.vbox(2)
 	mv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(mv)
-	msg_lbl = UiKit.note("", 28, UiKit.CREAM)
+	msg_lbl = UiKit.label("", UiKit.S, UiKit.CREAM)
 	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mv.add_child(msg_lbl)
-	tally_lbl = UiKit.label("", 16, UiKit.MUTED)
+	tally_lbl = UiKit.label("", UiKit.XS, UiKit.MUTED)
 	mv.add_child(tally_lbl)
 	pick_game(game_id)
 	_gus("greet" if Game.empire.gamble_max() >= 1.0 else "broke")
@@ -160,7 +160,7 @@ func _refresh() -> void:
 	var can_raise := e.gamble_max() >= bet * 2.0
 	for a in game.actions(can_raise):
 		var aid: String = a[0]
-		var b := UiKit.button(str(a[1]).capitalize(), func() -> void: play(aid), 18, UiKit.GREEN if aid != "surrender" else UiKit.RED)
+		var b := UiKit.button(str(a[1]).capitalize(), func() -> void: play(aid), UiKit.S, UiKit.GREEN if aid != "surrender" else UiKit.RED)
 		b.custom_minimum_size = Vector2(210, 50)
 		b.disabled = animating or (not game.busy and bet < 1.0)
 		act_row.add_child(b)
@@ -208,7 +208,7 @@ func play(action: String) -> void:
 		Game.changed.emit()
 		if table:
 			table.react(delta > 0.0)
-			Fx.float_text(table.get_parent(), table.global_position + Vector3(0, 1.6, -0.3), ("+" if delta > 0.0 else "-") + Num.cash(absf(delta)), UiKit.GREEN if delta > 0.0 else UiKit.RED, 64, 1.4, 1.4)
+			Fx.float_text(table.get_parent(), table.global_position + Vector3(0, 1.6, -0.3), ("+" if delta > 0.0 else "-") + Num.cash(absf(delta)), UiKit.GREEN if delta > 0.0 else UiKit.RED, 1.4, 1.4)
 		_gus("player_won" if delta > 0.0 else "player_lost")
 	else:
 		var r := str(res.get("result", ""))

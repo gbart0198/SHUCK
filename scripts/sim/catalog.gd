@@ -4,7 +4,7 @@ class_name Catalog
 ## Pure data + formulas so headless tests and the game read the same tables.
 
 # ------------------------------------------------------------------ zones
-## Each zone is a stretch of coast. Unlocking one opens its gate for good (until a Re-Shell).
+## Each zone is a stretch of coast. Unlocking one opens its gate for the rest of this run.
 ## Palettes follow the original pier look: dusky, foggy, low saturation, warm lamps.
 const ZONES: Array[Dictionary] = [
 	{"id": "shallows", "name": "Muddy Shallows", "oyster": "Dock Blue", "value": 2.0, "hp": 4, "gate": 0.0,
@@ -36,17 +36,35 @@ const ZONES: Array[Dictionary] = [
 const ZONE_WIDTH := 44.0
 
 # ------------------------------------------------------------------ player upgrades
-## cost(level) = base * growth^level, level starts at 0.
+## Boathouse prices in scrip. Linear steps keep permanent levels affordable over many runs.
 const UPGRADES: Array[Dictionary] = [
-	{"id": "rake", "name": "Rake Power", "desc": "Harder hits on oyster beds", "base": 25, "growth": 1.75, "max": 80, "icon": "⛏"},
-	{"id": "bucket", "name": "Bigger Bucket", "desc": "Carry more oysters", "base": 25, "growth": 1.6, "max": 80, "icon": "🪣"},
-	{"id": "knife", "name": "Sharper Knife", "desc": "Shuck in fewer stabs", "base": 25, "growth": 1.75, "max": 80, "icon": "🔪"},
-	{"id": "quality", "name": "Meat Quality", "desc": "+15% sell price per level", "base": 500, "growth": 2, "max": 100, "icon": "⭐"},
-	{"id": "speed", "name": "Sneakers", "desc": "Run faster", "base": 120, "growth": 2.4, "max": 12, "icon": "👟"},
-	{"id": "luck", "name": "Pearl Luck", "desc": "More pearls when shucking", "base": 1000, "growth": 2.4, "max": 25, "icon": "🍀"},
-	{"id": "magnet", "name": "Tide Magnet", "desc": "Auto-rakes oysters near you", "base": 5000, "growth": 3, "max": 10, "icon": "🧲"},
-	{"id": "warehouse", "name": "Warehouse", "desc": "Crew storage: Dock Bin + Meat Crate", "base": 300.0, "growth": 1.9, "max": 60, "icon": "🏭"},
+	{"id": "rake", "name": "Rake Power", "desc": "Harder hits on oyster beds", "base": 3, "step": 2, "max": 80, "icon": "⛏"},
+	{"id": "bucket", "name": "Bigger Bucket", "desc": "Carry more oysters", "base": 3, "step": 2, "max": 80, "icon": "🪣"},
+	{"id": "knife", "name": "Sharper Knife", "desc": "Shuck in fewer stabs", "base": 3, "step": 2, "max": 80, "icon": "🔪"},
+	{"id": "quality", "name": "Meat Quality", "desc": "+15% sell price per level", "base": 6, "step": 3, "max": 100, "icon": "⭐"},
+	{"id": "speed", "name": "Sneakers", "desc": "Run faster", "base": 4, "step": 3, "max": 12, "icon": "👟"},
+	{"id": "luck", "name": "Pearl Luck", "desc": "More pearls when shucking", "base": 5, "step": 3, "max": 25, "icon": "🍀"},
+	{"id": "magnet", "name": "Tide Magnet", "desc": "Auto-rakes oysters near you", "base": 32, "step": 16, "max": 10, "icon": "🧲"},
+	{"id": "warehouse", "name": "Warehouse", "desc": "Crew storage: Dock Bin + Meat Crate", "base": 4, "step": 1, "max": 60, "icon": "🏭"},
 ]
+
+# ------------------------------------------------------------------ run charters and dividends
+const CHARTERS: Array[Dictionary] = [
+	{"id": "oyster", "name": "Oyster bar", "desc": "+35% on hand-shucked sales."},
+	{"id": "union", "name": "Union card", "desc": "20% off all hires, including robots."},
+	{"id": "dry", "name": "Dry dock", "desc": "Settle strikes and repair rust for free."},
+]
+const SALE_SCRIP := 3
+const ORDER_SCRIP := 2
+const PAID_SCRIP := 3
+const BEACH_SCRIP := 2
+const WIN_SCRIP := 100
+
+static func charter(id: String) -> Dictionary:
+	for c in CHARTERS:
+		if c.id == id:
+			return c
+	return {}
 
 # ------------------------------------------------------------------ crew and robots
 ## Each hire is cheaper than the next: cost = base * 1.15^owned (robots 1.18).
@@ -65,10 +83,9 @@ const CREW: Array[Dictionary] = [
 	{"id": "selldrone", "name": "Sell Drone", "desc": "Robot. Flies meat to market", "role": "sell", "rate": 15.0, "base": 4000000.0, "growth": 1.36, "robot": true, "icon": "🛸"},
 ]
 
-const ROBOTICS_LAB_COST := 4000000.0
+const ROBOTICS_LAB_COST := 90
 ## Mega-Factory: each level doubles robot output.
-const FACTORY_BASE := 1500000000.0
-const FACTORY_GROWTH := 25.0
+const FACTORY_MAX := 6
 const COORDINATOR_BOOST := 0.5   # each Coordinator: +50% speed for ALL crew
 
 ## Every beach has room for a limited crew. Hires fill the best unlocked beach first, then the next
@@ -79,9 +96,7 @@ const ROBOT_SLOTS_BASE := 2
 const ROBOT_SLOTS_STEP := 1
 
 ## Crew training (humans) / firmware (robots): a second upgrade path per crew type that makes
-## every unit of that type work faster. cost = hire base * TRAIN_COST_MULT * TRAIN_GROWTH^level.
-const TRAIN_COST_MULT := 30.0
-const TRAIN_GROWTH := 3.0
+## every future hire of that type work faster.
 const TRAIN_MAX := 40
 const TRAIN_STEP := 0.25   # +25% speed per level
 
@@ -183,9 +198,7 @@ const RALLY_SECONDS := 30.0
 const RALLY_MULT := 1.5
 const STREAK_TIERS := [[1000, 128], [500, 64], [200, 32], [100, 16], [50, 8], [10, 4], [5, 2]]
 
-# ------------------------------------------------------------------ re-shell (prestige)
-const RESHELL_BASE := 150000000.0
-const RESHELL_GROWTH := 6.0
+# ------------------------------------------------------------------ Golden Shells (Boathouse)
 const RESHELL_BONUS := 0.5   # +50% cash per Golden Shell
 
 # ------------------------------------------------------------------ events
@@ -229,7 +242,7 @@ static func upgrade_cost(id: String, level: int) -> float:
 	var u := upgrade(id)
 	if u.is_empty():
 		return INF
-	return floor(float(u.base) * pow(float(u.growth), float(level)))
+	return float(u.base) + float(u.step) * level
 
 static func crew_cost(id: String, owned: int) -> float:
 	var c := crew(id)
@@ -255,7 +268,7 @@ static func train_cost(id: String, lv: int) -> float:
 	var c := crew(id)
 	if c.is_empty():
 		return INF
-	return floor(float(c.base) * TRAIN_COST_MULT * pow(TRAIN_GROWTH, float(lv)))
+	return (10.0 if c.robot else 5.0) + 3.0 * lv
 
 static func crew_slots(zone_i: int, id: String) -> int:
 	var c := crew(id)
@@ -269,7 +282,7 @@ static func train_mult(lv: int) -> float:
 	return 1.0 + float(lv) * TRAIN_STEP
 
 static func factory_cost(level: int) -> float:
-	return FACTORY_BASE * pow(FACTORY_GROWTH, float(level))
+	return 45.0 + 25.0 * level
 
 static func hazard(id: String) -> Dictionary:
 	for h in HAZARDS:
@@ -293,8 +306,8 @@ static func debt(day: int) -> float:
 				break
 	return floor(v)
 
-static func reshell_cost(rebirths: int) -> float:
-	return RESHELL_BASE * pow(RESHELL_GROWTH, float(rebirths))
+static func reshell_cost(shells: int) -> float:
+	return 60.0 * (shells + 1)
 
 static func bucket_capacity(level: int) -> int:
 	# grows steadily, not exponentially: a big bucket is earned, not an afterthought

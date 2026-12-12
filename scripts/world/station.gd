@@ -44,7 +44,9 @@ func tooltip() -> String:
 				return Catalog.zone(zone_i).name
 			if zone_i != e.zones_unlocked:
 				return "LOCKED: unlock %s first" % Catalog.zone(zone_i - 1).name
-			return "%s  ·  %s at dawn in BEACHES" % [Catalog.zone(zone_i).name, Num.cash(e.zone_cost(zone_i))]
+			if e.at_boathouse():
+				return "%s  ·  gates open once the run starts" % Catalog.zone(zone_i).name
+			return "%s  ·  %s at dawn" % [Catalog.zone(zone_i).name, Num.cash(e.zone_cost(zone_i))]
 		"bench":
 			return "Shuck Bench: stand here and click to stab"
 		"sell":
@@ -52,4 +54,9 @@ func tooltip() -> String:
 		"bin":
 			var e2 := Game.empire
 			return "Dock Bin %s / %s  ·  click to dump your bucket for the Shuckers" % [Num.short(floor(float(e2.bins[zone_i]))), Num.short(e2.storage_capacity())]
+		"shop", "crew", "pets", "reshell":
+			var e3 := Game.empire
+			if not e3.shop_open():
+				return "%s (look only while you work)" % title
+			return title
 	return title

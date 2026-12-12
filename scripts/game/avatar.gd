@@ -239,11 +239,14 @@ func act(keyboard := false) -> void:
 	hands.do_swing()
 	Sfx.play("swing", -16.0, randf_range(0.9, 1.1))
 
-## Dawn: the beds and benches wait for the clock.
+## The beds and benches wait for the clock.
 func _not_yet() -> void:
 	if _shop_t <= 0.0:
 		_shop_t = 1.5
-		Game.toast.emit("Start the day first. The tide's not in yet.", UiKit.CREAM)
+		if Game.empire.at_boathouse():
+			Game.toast.emit("Launch first, then work the flats.", UiKit.CREAM)
+		else:
+			Game.toast.emit("Start the day first. The tide's not in yet.", UiKit.CREAM)
 
 ## Tip the bucket into the crew Dock Bin.
 func _deposit() -> void:
@@ -268,7 +271,7 @@ func _deposit() -> void:
 		tw.tween_interval(0.05 * i)
 		tw.tween_property(o, "global_position", bin_pos + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.4, 0.4)), 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_callback(o.queue_free)
-	Fx.float_text(world, bin_pos + Vector3(0, 1.0, 0), "+%d in the bin" % n, Color(0.55, 0.85, 0.95), 48)
+	Fx.float_text(world, bin_pos + Vector3(0, 1.0, 0), "+%d in the bin" % n, Color(0.55, 0.85, 0.95))
 	Fx.burst(world, bin_pos, Color(0.6, 0.75, 0.8), 8, 1.4, 0.06)
 
 func nearest_oyster(max_d: float) -> OysterPickup:
@@ -388,7 +391,7 @@ func _process(dt: float) -> void:
 	_shop_t = maxf(0.0, _shop_t - dt)
 	meter_t += dt
 	_stick_look(dt)
-	if holding and input_enabled and not Input.is_action_pressed("ledger"):
+	if holding and input_enabled and not Input.is_action_pressed("ledger") and not e.at_boathouse():
 		hold_t -= dt
 		if hold_t <= 0.0:
 			hold_t += 1.0 / CLICK_RATE

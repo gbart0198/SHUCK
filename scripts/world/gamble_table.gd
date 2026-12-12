@@ -46,12 +46,12 @@ func _ready() -> void:
 	add_child(MeshFactory.box(Vector3(2.02, 0.46, 0.08), Color("263f44"), Vector3(0, 2.2, 1.55)))
 	add_child(MeshFactory.box(Vector3(0.1, 2.4, 0.1), wood.darkened(0.3), Vector3(-0.9, 1.2, 1.6)))
 	add_child(MeshFactory.box(Vector3(0.1, 2.4, 0.1), wood.darkened(0.3), Vector3(0.9, 1.2, 1.6)))
-	add_child(WorldBuilder.sign_text("OLD GUS", 49, Color(0.94, 0.91, 0.83), Vector3(0, 2.2, 1.5), PI))
+	add_child(WorldBuilder.sign_text("OLD GUS", Color(0.94, 0.91, 0.83), Vector3(0, 2.2, 1.5), PI))
 	_build_gus()
 	stake_label = Label3D.new()
 	stake_label.font = UiKit.sign_font()
-	stake_label.font_size = 56
-	stake_label.pixel_size = 0.0011
+	stake_label.font_size = UiKit.WORLD
+	stake_label.pixel_size = 0.00095
 	stake_label.modulate = Color("f2c14e")
 	stake_label.outline_size = 8
 	stake_label.outline_modulate = Color("1d2a1f")
@@ -63,11 +63,12 @@ func _ready() -> void:
 	slate.add_child(MeshFactory.box(Vector3(0.6, 0.36, 0.025), Color("4a3524"), Vector3(0, 0.18, 0)))
 	slate.add_child(MeshFactory.box(Vector3(0.55, 0.31, 0.03), Color("26302b"), Vector3(0, 0.18, 0)))
 	note_label = Label3D.new()
-	note_label.font = UiKit.hand()
-	note_label.font_size = 76
-	note_label.pixel_size = 0.0011
+	note_label.font = UiKit.font()
+	note_label.font_size = UiKit.WORLD
+	# Leave room for three lines of results below the stake.
+	note_label.pixel_size = 0.00065
 	note_label.modulate = Color("f3ead2")
-	note_label.width = 480.0
+	note_label.width = 0.52 / note_label.pixel_size
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note_label.position = Vector3(0, 0.13, 0.017)
 	slate.add_child(note_label)
@@ -306,8 +307,9 @@ func _make_card(card: int) -> Node3D:
 	for k in [-1.0, 1.0]:
 		var l := Label3D.new()
 		l.text = WarGame.short_name(card)
-		l.font_size = 48
-		l.pixel_size = 0.0011
+		l.font = UiKit.bold()
+		l.font_size = UiKit.WORLD
+		l.pixel_size = 0.0008
 		l.modulate = ink
 		l.outline_size = 0
 		l.double_sided = false

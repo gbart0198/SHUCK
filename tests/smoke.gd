@@ -25,6 +25,7 @@ func _initialize() -> void:
 	test_save()
 	test_save_slots()
 	test_day_cycle()
+	test_boathouse()
 	test_allocation()
 	test_hazards()
 	test_gamble()
@@ -58,6 +59,7 @@ func test_numbers() -> void:
 func test_catch_shuck_sell() -> void:
 	print("catch → shuck → sell")
 	var e := Empire.new(42)
+	e.choose_charter("union")
 	check(e.rank_name() == "Lowly Fisherman", "you start as a Lowly Fisherman")
 	var cap := e.bag_capacity()
 	for i in cap:
@@ -124,19 +126,23 @@ func test_upgrades_and_zones() -> void:
 	while Catalog.rake_damage(lv) < float(Catalog.zone(2).hp):
 		spent += Catalog.upgrade_cost("rake", lv)
 		lv += 1
-	check(spent > float(Catalog.zone(3).gate), "one-clicking Kelp Forest oysters costs more than the Coral Reef gate (%s, Lv %d)" % [Num.cash(spent), lv])
+	check(spent > 200.0, "one-clicking Kelp Forest takes over 25 Shallows paydays (%d scrip, Lv %d)" % [spent, lv])
 	check(Catalog.bucket_capacity(30) < 250, "the bucket grows steadily, not exponentially (Lv 30 holds %d)" % Catalog.bucket_capacity(30))
 	check(Catalog.rake_damage(40) < float(Catalog.zone(7).hp), "even Rake Lv 40 can't one-shot Golden Atoll oysters (%s)" % Num.short(Catalog.rake_damage(40)))
 	var e := Empire.new(3)
 	check(not e.buy_upgrade("rake"), "can't buy broke")
 	e.cash = 1000.0
+	check(not e.buy_upgrade("rake"), "run cash cannot pay for equipment")
+	e.scrip = 100
 	var c := e.upgrade_cost("rake")
-	check(e.buy_upgrade("rake") and e.level("rake") == 1 and is_equal_approx(e.cash, 1000.0 - c), "rake Lv1 costs %s" % c)
+	check(e.buy_upgrade("rake") and e.level("rake") == 1 and e.scrip == 100 - c and e.cash == 1000.0, "rake Lv1 costs %s scrip" % c)
 	check(e.upgrade_cost("rake") > c, "next level costs more")
 	check(e.rake_damage() > 1.0, "rake hits harder")
 	var b0 := Catalog.bucket_capacity(0)
 	e.buy_upgrade("bucket")
 	check(e.bag_capacity() > b0, "bucket grows %d → %d" % [b0, e.bag_capacity()])
+	check(not e.unlock_zone(1) and not e.hire("deckhand"), "no run purchases before launch")
+	e.day = 2
 	check(not e.unlock_zone(2), "zones open in order")
 	check(e.unlock_zone(1) and e.zones_unlocked == 2, "Rocky Point opens for %s" % Num.cash(Catalog.zone(1).gate))
 	check(e.can_enter(1) and not e.can_enter(2), "gate state")
@@ -144,6 +150,7 @@ func test_upgrades_and_zones() -> void:
 func test_crew_pipeline() -> void:
 	print("crew pipeline")
 	var e := Empire.new(5)
+	e.day = 2
 	e.cash = 1e6
 	e.hire("deckhand")
 	e.tick(10.0, false)
@@ -167,10 +174,14 @@ func test_crew_pipeline() -> void:
 	check(ec.crate_total() < 1.0, "one Coordinator sells a full beach's meat as fast as it's shucked (%s left)" % ec.crate_total())
 	e.cash = 1e10
 	check(not e.hire("rakebot"), "robots need the lab")
-	check(e.buy_lab() and e.hire("rakebot"), "lab unlocks RakeBots")
-	var r := e.catch_rate()
-	e.buy_factory()
-	check(e.catch_rate() > r * 1.9, "Mega-Factory doubles robots")
+	var bots := Empire.new(52)
+	bots.scrip = 500
+	var r := bots.unit_rate("rakebot")
+	check(not bots.train("rakebot") and not bots.buy_factory(), "firmware and factories need the lab")
+	check(bots.buy_lab() and bots.buy_factory() and bots.unit_rate("rakebot") == r * 2.0, "Mega-Factory doubles robots")
+	bots.day = 2
+	bots.cash = 1e10
+	check(bots.hire("rakebot"), "lab unlocks RakeBots")
 	# storage cap
 	var e2 := Empire.new(6)
 	e2.crew = {"deckhand": 100}
@@ -179,10 +190,12 @@ func test_crew_pipeline() -> void:
 	# training: a second path that speeds every unit up
 	var e4 := Empire.new(8)
 	e4.cash = 1e6
-	check(not e4.train("deckhand"), "can't train a crew type you haven't hired")
+	check(not e4.train("deckhand"), "training needs scrip")
+	e4.scrip = 50
+	var r0 := e4.unit_rate("deckhand")
+	check(e4.train("deckhand") and e4.train_level("deckhand") == 1, "train future deckhands")
+	e4.day = 2
 	e4.hire("deckhand")
-	var r0 := e4.catch_rate()
-	check(e4.train("deckhand") and e4.train_level("deckhand") == 1, "train deckhands")
 	check(is_equal_approx(e4.catch_rate(), r0 * Catalog.train_mult(1)), "training +25%% speed (%s → %s)" % [r0, e4.catch_rate()])
 	check(e4.train_cost("deckhand") > Catalog.train_cost("deckhand", 0), "training gets pricier")
 	# you can feed the Dock Bin yourself
@@ -204,6 +217,7 @@ func test_crew_pipeline() -> void:
 	check(rt.train_level("deckhand") == 1, "training round-trips through the save")
 	# beach slots: crew fill the Muddy Shallows first, then the next beach up; no slots = no hire
 	var e7 := Empire.new(13)
+	e7.day = 2
 	e7.cash = 1e12
 	e7.zones_unlocked = 3
 	var first := Catalog.crew_slots(2, "deckhand")
@@ -271,19 +285,18 @@ func test_pets() -> void:
 	check(leg > 1300, "Abyssal Clam is mostly epic+ (%d/2000)" % leg)
 
 func test_reshell() -> void:
-	print("re-shell")
+	print("Golden Shells")
 	var e := Empire.new(21)
 	e.cash = 5e5
 	check(not e.reshell(), "not before the target")
-	e._earn(Catalog.reshell_cost(0))
+	e._earn(1000.0)
+	e.scrip = int(e.reshell_cost())
 	e.upgrades = {"rake": 10}
-	e.crew = {"deckhand": 5}
-	e.zones_unlocked = 4
 	e.pets = ["seal"]
 	e.equipped = [0]
 	e.pearls = 9
-	check(e.reshell(), "re-shell at %s" % Num.cash(Catalog.reshell_cost(0)))
-	check(e.shells == 1 and e.cash == 0.0 and e.level("rake") == 0 and e.owned("deckhand") == 0 and e.zones_unlocked == 1, "run resets")
+	check(e.reshell(), "Golden Shell at %d scrip" % Catalog.reshell_cost(0))
+	check(e.shells == 1 and e.scrip == 0 and e.level("rake") == 10 and e.runs == 1, "shell costs scrip without resetting progress")
 	check(e.pets.size() == 1 and e.pearls == 9, "pets and pearls kept")
 	check(is_equal_approx(e.shell_mult(), 1.5), "Golden Shell = +50% cash")
 	check(e.reshell_cost() > Catalog.reshell_cost(0), "next re-shell costs more")
@@ -319,6 +332,8 @@ func test_save_slots() -> void:
 	check(st.list().is_empty() and st.latest() == -1 and st.next_free() == 1, "empty save folder")
 	var a := Empire.new(41)
 	a.cash = 111.0
+	a.scrip = 27
+	a.buy_upgrade("knife")
 	var b := Empire.new(42)
 	b.cash = 222.0
 	b.zones_unlocked = 3
@@ -329,6 +344,7 @@ func test_save_slots() -> void:
 	check(str(l[0].zone) == "Kelp Forest" and is_equal_approx(float(l[0].cash), 222.0), "slot summary (zone, cash)")
 	check(st.next_free() == 3, "new game takes the next free slot")
 	var back := Empire.from_dict(st.read(1).empire)
+	check(back.scrip == 24 and back.level("knife") == 1 and l[0].scrip == 0 and Empire.from_dict(st.read(2).empire).level("knife") == 0, "bank and purchases belong only to this save slot")
 	check(is_equal_approx(back.cash, 111.0), "slot round-trips the empire")
 	a.cash = 333.0
 	check(st.write(1, a, {"last_played": 2000.0}), "a second save rotates the old slot")
@@ -394,7 +410,7 @@ func test_day_cycle() -> void:
 	e2.crates[0] = 3.0
 	e2.crate_values[0] = 6.0
 	e2.sell()
-	check(is_equal_approx(e2.day_hand, 10.0) and is_equal_approx(e2.day_crew, 6.0), "the report splits your meat from the crew's")
+	check(is_equal_approx(e2.day_hand, 13.5) and is_equal_approx(e2.day_crew, 6.0), "Oyster bar boosts your meat but not the crew's")
 	# broken knees
 	e2.pets = ["seal"]
 	e2.pearls = 7
@@ -405,14 +421,15 @@ func test_day_cycle() -> void:
 	rep = e2.end_day()
 	check(bool(rep.over) and e2.phase == "over" and e2.best_day == 5, "short on cash: the run is over (best %d)" % e2.best_day)
 	check(not e2.start_day() and not e2.buy_upgrade("rake"), "nothing to do but start over")
-	check(e2.new_run() and e2.day == 1 and e2.phase == "prep" and e2.level("rake") == 0 and e2.loan_left == Catalog.LOAN_TOTAL, "a new run: day 1, full loan, fresh empire")
+	check(e2.new_run() and e2.at_boathouse() and e2.level("rake") == 5 and e2.loan_left == Catalog.LOAN_TOTAL, "a new run: full loan, tools kept")
 	check(e2.pets.size() == 1 and e2.pearls == 7 and e2.shells == 1 and e2.best_day == 5 and e2.runs == 2, "pets, pearls, shells and records survive")
 	# winning: pay the loan off
 	var e3 := Empire.new(73)
+	e3.day = 2
 	e3.cash = Catalog.LOAN_TOTAL + 5.0
 	check(e3.pay_loan(1e9) == 1e9 and is_equal_approx(e3.loan_left, Catalog.LOAN_TOTAL - 1e9), "pay extra at dawn")
 	e3.pay_loan(e3.cash)
-	check(e3.phase == "won" and e3.loan_left == 0.0 and e3.wins == 1, "clear the loan to win")
+	check(e3.phase == "won" and e3.loan_left == 0.0 and e3.wins == 1 and e3.scrip == Catalog.WIN_SCRIP, "dawn payoff pays the win bonus only")
 	var e4 := Empire.new(74)
 	e4.loan_left = 50.0
 	e4.day = 30
@@ -420,7 +437,7 @@ func test_day_cycle() -> void:
 	e4.start_day()
 	e4.cash = 60.0
 	rep = e4.end_day()
-	check(bool(rep.won) and e4.phase == "won", "the last nightly payment wins too")
+	check(bool(rep.won) and e4.phase == "won" and e4.scrip == Catalog.PAID_SCRIP + Catalog.WIN_SCRIP, "last nightly payment earns both payment and win bonus")
 	check(not e4.start_day() and e4.phase == "won", "a won run waits for a new one")
 	# save round trip
 	var e5 := Empire.new(75)
@@ -441,10 +458,55 @@ func test_day_cycle() -> void:
 	var old := Empire.from_dict(v2)
 	check(old.day == 1 and old.phase == "prep" and old.loan_left == Catalog.LOAN_TOTAL, "pre-shark saves load at dawn of day 1")
 
+func test_boathouse() -> void:
+	var e := Empire.new(80)
+	check(not e.retire_run(), "cannot retire a run before launch")
+	e.start_day()
+	check(not e.retire_run(), "cannot retire during work")
+	e.meat_count = 1
+	e.meat_value = 2.0
+	e.sell()
+	var report := e.end_day()
+	check(report.over and report.scrip_gain == 3 and e.scrip == 3, "even one sale on a losing first day buys an upgrade")
+	e = Empire.from_dict(JSON.parse_string(JSON.stringify(e.to_dict())))
+	check(e.end_day().is_empty() and e.final_report.scrip == 3 and e.new_run() and e.scrip == 3 and e.run_scrip == 0, "reloading a loss cannot double-credit scrip")
+	check(e.buy_upgrade("bucket") and e.scrip == 0 and e.bag_capacity() == 9, "redeem the first loss at the Boathouse")
+	e.scrip = 1000
+	check(e.buy_lab() and e.buy_factory() and e.train("rakebot") and e.train("shucker") and e.reshell(), "buy permanent courses, robotics and a shell")
+	check(e.choose_charter("union") and not e.choose_charter("bogus") and e.hire_cost("deckhand") == 96, "valid charter only, 20% off hires")
+	e.pearls = 50
+	e.pets = ["hermit", "hermit", "hermit"]
+	e.start_day()
+	e.meat_count = 40
+	e.meat_value = 1000.0
+	e.sell()
+	report = e.end_day()
+	check(report.scrip_gain == 8 and e.end_day().is_empty(), "sales, kitchen and payment credited once")
+	var bank := e.scrip
+	check(e.hire("deckhand") and e.unlock_zone(1) and e.scrip == bank, "hires and gates use run cash only")
+	check(not e.buy_upgrade("rake") and not e.train("shucker") and not e.buy_factory() and not e.reshell() and not e.choose_charter("dry"), "later dawns lock all permanent spending and charters")
+	e.equip_best()
+	check(not e.toggle_equip(0) and e.hatch("common") == "" and e.fuse("hermit") == "" and e.equipped.is_empty() and e.pearls == 50, "pet roster locks at launch")
+	e.start_day()
+	e = Empire.from_dict(JSON.parse_string(JSON.stringify(e.to_dict())))
+	check(e.charter == "union" and e.run_scrip == 8 and e.scrip == bank and not e.train("deckhand"), "mid-run reload preserves wallet and charter lock")
+	e.cash = 0
+	e.end_day()
+	check(e.new_run() and e.scrip == bank and e.lab and e.factory == 1 and e.train_level("rakebot") == 1 and e.train_level("shucker") == 1 and e.shells == 1, "loss preserves permanent research and the wallet")
+	check(e.cash == 0 and e.crew.is_empty() and e.zones_unlocked == 1 and e.charter == "oyster" and e.run_scrip == 0, "cash, crew, charter and coast reset")
+	e.choose_charter("dry")
+	e.day = 2
+	e.hazards = [{"id": "rust", "paid": false}, {"id": "strike", "paid": false}]
+	check(e.pay_hazard(0) and e.pay_hazard(1) and e.cash == 0, "Dry dock repairs and resolves strikes without cash")
+	check(e.retire_run() and e.at_boathouse() and e.runs == 4 and e.scrip == bank and e.wins == 0 and e.hazards.is_empty(), "retirement at dawn keeps the bank without a bonus or win")
+	var old := Empire.from_dict({"version": 3, "phase": "work", "day": 6, "upgrades": {"knife": 7}, "training": {"shucker": 3}, "lab": true, "factory": 2})
+	check(old.phase == "work" and old.day == 6 and old.scrip == 0 and old.level("knife") == 7 and old.train_level("shucker") == 3 and old.lab and old.factory == 2, "v3 preserves the active run and grants existing gear permanently")
+
 ## Placing crew at dawn: any beach, within its slots; unplaced crew work the best beach.
 func test_allocation() -> void:
 	print("crew placement")
 	var e := Empire.new(81)
+	e.day = 2
 	e.zones_unlocked = 3
 	e.crew = {"deckhand": 5}
 	check(int(e.assignment().deckhand[2]) == 5, "by default the crew work the best beach")
@@ -467,6 +529,7 @@ func test_allocation() -> void:
 func test_hazards() -> void:
 	print("shenanigans")
 	var e := Empire.new(91)
+	e.day = 2
 	e.zones_unlocked = 2
 	e.crew = {"deckhand": 4, "shucker": 4, "coordinator": 1}
 	e.alloc = {"deckhand": _per([2, 2]), "shucker": _per([2, 2])}
@@ -482,7 +545,7 @@ func test_hazards() -> void:
 	e.cash = 1e6
 	check(e.pay_hazard(0) and e.shuck_rate() > 0.0 and e.cash < 1e6, "pizza ends the strike")
 	e.hazards = [{"id": "wedding", "zone": -1, "crew": "", "paid": false}]
-	check(is_equal_approx(e.debt_due(), floor(Catalog.debt(1) * Catalog.WEDDING_MULT)), "Cousin's Wedding: a bigger payment tonight")
+	check(is_equal_approx(e.debt_due(), floor(Catalog.debt(e.day) * Catalog.WEDDING_MULT)), "Cousin's Wedding: a bigger payment tonight")
 	e.hazards = [{"id": "hangover", "zone": -1, "crew": "", "paid": false}]
 	var r0 := e.catch_rate()
 	e.start_day()
@@ -657,6 +720,7 @@ func test_blackjack() -> void:
 	check(Gamble.make("blackjack") is BlackjackGame, "blackjack is on Gus's table")
 func test_workday() -> void:
 	var e := Empire.new(131)
+	e.choose_charter("union")
 	e.crew = {"deckhand": 1}
 	e.start_day()
 	e.start_event("pearl_storm")
@@ -694,27 +758,55 @@ func test_workday() -> void:
 	var exited := Empire.from_dict(e.to_dict())
 	check(exited.cash == e.cash - 100.0 and exited.gamble_max() == 0.0 and Empire.from_dict(exited.to_dict()).cash == exited.cash, "an abandoned bet is paid once and cannot consume yesterday's bank")
 
-## A bot that plays whole runs: every day it rakes → shucks → sells with held rake and timed stabs while the crew run,
-## nightfall pays the shark, and at dawn it sorts out strikes / rust and buys the cheapest useful
-## thing (keeping some cash back for tonight). Prints how far each run gets.
+## Six independent save slots. No grants: each attempt spends only prior earnings.
 func test_pacing() -> void:
-	print("pacing (simulated player, timed stabs, pet upgrades, %s days)" % Num.duration(Catalog.DAY_SECONDS))
-	var runs: Array = []
+	print("pacing (simulated player, %s days)" % Num.duration(Catalog.DAY_SECONDS))
 	for i in 6:
-		runs.append(_bot_run(1000 + i, i == 0))
-	var days: Array = runs.map(func(r: Dictionary) -> int: return int(r.days))
-	print("     runs ended on days %s" % str(days))
-	var first: Dictionary = runs[0]
-	check(float(first.day1) * 0.5 > Catalog.debt(1), "a new player at half the bot's speed still covers day 1 (%s vs %s)" % [Num.cash(float(first.day1) * 0.5), Num.cash(Catalog.debt(1))])
-	check(runs.all(func(r: Dictionary) -> bool: return r.won and r.marks.has("zone8") and r.marks.has("lab")), "all six runs reach Golden Atoll and pay off the trillion")
-	check(days.all(func(d: int) -> bool: return d >= 25 and d <= 50), "a successful first run takes 25–50 days, with no instant wins")
-	check(first.marks.has("deckhand") and int(first.marks.deckhand) <= 8, "first crew hire within ~a week (day %s)" % str(first.marks.get("deckhand", "-")))
-	check(first.marks.has("zone2") and int(first.marks.zone2) <= 8, "Rocky Point within ~a week (day %s)" % str(first.marks.get("zone2", "-")))
+		var seed_value := 1000 + i
+		var e := Empire.new(seed_value)
+		for attempt in 10:
+			if attempt > 0:
+				e = Empire.from_dict(JSON.parse_string(JSON.stringify(e.to_dict())))
+				if not e.new_run():
+					break
+				_bot_boathouse(e)
+			var run := _bot_run(e, seed_value, i == 0)
+			if attempt == 0:
+				check(not run.won and e.scrip >= 3, "slot %d loses its first run with spendable scrip" % seed_value)
+				if i == 0:
+					check(float(run.day1) * 0.5 > Catalog.debt(1), "half the first day's haul covers the shark")
+					check(int(run.marks.get("deckhand", 99)) <= 8 and int(run.marks.get("zone2", 99)) <= 8, "first hire and Rocky Point within a week")
+			if run.won:
+				break
+		check(e.phase == "won" and e.runs >= 3 and e.lab and e.zones_unlocked == 8, "slot %d builds up over multiple runs and clears the loan at Golden Atoll" % seed_value)
 
-func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
+func _bot_boathouse(e: Empire) -> void:
+	while e.pearls >= 40:
+		e.hatch("rare")
+	while e.pets.size() < 3 and e.pearls >= 5:
+		e.hatch("common")
+	e.equip_best()
+	for lv in 3:
+		for id in ["rake", "bucket", "knife", "quality"]:
+			if e.level(id) <= lv:
+				e.buy_upgrade(id)
+	if not e.lab:
+		e.buy_lab()
+	if e.lab:
+		e.choose_charter("dry")
+		e.buy_factory()
+	e.reshell()
+	for lv in 12:
+		for id in ["warehouse", "quality", "rake", "knife", "bucket"]:
+			if e.level(id) <= lv:
+				e.buy_upgrade(id)
+		for id in ["deckhand", "shucker", "rakebot", "shuckbot", "selldrone"]:
+			if e.train_level(id) <= lv:
+				e.train(id)
+
+func _bot_run(e: Empire, seed_value: int, verbose: bool) -> Dictionary:
 	var actions := RandomNumberGenerator.new()
-	actions.seed = seed_value
-	var e := Empire.new(seed_value)
+	actions.seed = seed_value + (e.runs - 1) * 100
 	var marks := {}
 	var day1 := 0.0
 	var won := false
@@ -729,11 +821,6 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 			e.pay_loan(e.loan_left)
 			won = true
 			break
-		while e.pearls >= 40:
-			e.hatch("rare")
-		while e.pets.size() < 3 and e.pearls >= 5:
-			e.hatch("common")
-		e.equip_best()
 		e.start_day()
 		var phase := "catch"
 		var walk := 18.0 if e.day == 1 else 0.0
@@ -790,7 +877,7 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 	if verbose:
 		print("     milestones (day): %s" % str(marks))
 		print("     %s on day %d (%s of play), loan left %s" % ["WON" if won else "knees broken", e.day, Num.duration(float(e.day) * Catalog.DAY_SECONDS), Num.cash(e.loan_left)])
-	print("     run %d: %s day %d | beaches %d | crew %d | pets x%.2f" % [seed_value, "WON" if won else "lost", e.day, e.zones_unlocked, _crew_count(e), e.pet_mult()])
+	print("     slot %d run %d: %s day %d | beaches %d | crew %d | pets x%.2f | +%d scrip | factory %d" % [seed_value, e.runs, "WON" if won else "lost", e.day, e.zones_unlocked, _crew_count(e), e.pet_mult(), e.run_scrip, e.factory])
 	return {"days": e.day, "won": won, "marks": marks, "day1": day1}
 
 ## Move everyone off a flooded beach onto the best beaches with room.
@@ -815,7 +902,7 @@ func _crew_count(e: Empire) -> int:
 
 func _bot_spend(e: Empire, last_earned := 0.0) -> void:
 	# keep back part of tonight's payment: the day's work should cover the rest
-	if e.cash >= e.loan_left:
+	if e.at_boathouse() or e.cash >= e.loan_left:
 		return
 	var spiked := e.haul_floor > Catalog.debt(e.day)
 	var reserve := e.debt_due() * (0.9 if (e.has_hazard("wedding") or e.hazards.size() >= 2) else (0.75 if spiked else 0.5))
@@ -829,31 +916,19 @@ func _bot_spend(e: Empire, last_earned := 0.0) -> void:
 		if e.zones_unlocked < Catalog.ZONES.size() and budget >= e.zone_cost(e.zones_unlocked):
 			e.unlock_zone(e.zones_unlocked)
 			continue
-		if not e.lab and budget >= Catalog.ROBOTICS_LAB_COST and e.owned("coordinator") > 0:
-			e.buy_lab()
-			continue
+		# Save for Golden Atoll instead of filling low-value beaches with surplus hires.
+		if e.zones_unlocked == 7 and e.owned("rakebot") >= 20 and e.owned("shuckbot") >= 20 and e.owned("selldrone") >= 12:
+			return
 		var options: Array = []
-		for id in ["rake", "bucket", "knife", "quality", "warehouse"]:
-			if not e.upgrade_maxed(id):
-				options.append([e.upgrade_cost(id), "u", id])
 		for c in Catalog.CREW:
 			if (not c.robot or e.lab) and e.free_slots(c.id) > 0:
-				options.append([e.hire_cost(c.id), "c", c.id])
-		for c in Catalog.CREW:
-			if e.owned(c.id) > 0 and not e.train_maxed(c.id):
-				options.append([e.train_cost(c.id), "t", c.id])
-		if e.lab:
-			options.append([e.factory_cost(), "f", ""])
-		# crew are worth more than their price tag early on: weigh them as cheaper
-		options.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) * (0.35 if a[1] == "c" else 1.0) < float(b[0]) * (0.35 if b[1] == "c" else 1.0))
+				options.append([e.hire_cost(c.id), c.id])
+		options.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 		if options.is_empty() or budget < float(options[0][0]):
 			return
 		# keep a little saved for the next gate
 		var next_gate := e.zone_cost(e.zones_unlocked) if e.zones_unlocked < Catalog.ZONES.size() else INF
 		if next_gate < budget + 0.8 * last_earned and float(options[0][0]) > budget * 0.25:
 			return
-		match str(options[0][1]):
-			"u": e.buy_upgrade(str(options[0][2]))
-			"c": e.hire(str(options[0][2]))
-			"t": e.train(str(options[0][2]))
-			"f": e.buy_factory()
+		if not e.hire(str(options[0][1])):
+			return

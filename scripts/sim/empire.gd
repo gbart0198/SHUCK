@@ -8,16 +8,19 @@ class_name Empire
 ##   crew:  deckhands/RakeBots → Dock Bin → shuckers/ShuckBots → Meat Crate → coordinators/Sell Drones → cash
 ## Selling on the pad also empties the Meat Crate, so early crew still pays before you hire a coordinator.
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 
 var rng := RandomNumberGenerator.new()
 
 var cash := 0.0
-var lifetime := 0.0          # earned since the last Re-Shell (gates the Re-Shell)
+var lifetime := 0.0          # sales this run
+var scrip := 0               # permanent Boathouse wallet, never part of the shark's take
+var run_scrip := 0           # already credited, not a second balance
+var charter := "oyster"
 var total_earned := 0.0      # all-time, drives your rank title
 var pearls := 0
 var pearl_frac := 0.0        # crew-found pearl fractions
-var shells := 0              # Golden Shells from Re-Shells
+var shells := 0              # permanent Golden Shells
 
 var upgrades: Dictionary = {}
 var zones_unlocked := 1
@@ -54,7 +57,8 @@ var event_timer := Catalog.EVENT_INTERVAL * 0.6
 var stats: Dictionary = {"caught": 0, "shucked": 0, "perfect": 0, "pearls": 0, "sold": 0, "clams": 0, "reshells": 0}
 var last_seen := 0.0
 
-## The loan shark run. phase: "prep" (dawn: shops open, clock stopped), "work" (the clock runs,
+## "prep" on day 1 is the Boathouse before launch; later it's dawn between workdays.
+## The loan shark run. phase: "prep" (clock stopped), "work" (the clock runs,
 ## shops shut), "over" (couldn't pay: knees broken), "won" (loan cleared).
 var day := 1
 var phase := "prep"
@@ -222,7 +226,7 @@ func is_manual(id: String) -> bool:
 ## Dawn only: move one worker of this type onto (+1) or off (-1) a beach. +1 takes an idle worker,
 ## or else borrows one from the lowest other beach that has one. -1 leaves them idle.
 func alloc_move(id: String, zone_i: int, delta: int) -> bool:
-	if not shop_open() or zone_i < 0 or zone_i >= zones_unlocked or Catalog.crew(id).is_empty():
+	if not between_days() or zone_i < 0 or zone_i >= zones_unlocked or Catalog.crew(id).is_empty():
 		return false
 	var per := (assignment()[id] as Array).duplicate()
 	if delta < 0:
@@ -250,7 +254,7 @@ func alloc_move(id: String, zone_i: int, delta: int) -> bool:
 
 ## Back to the default placement (best beach first) for one crew type, or every type with "".
 func alloc_reset(id := "") -> bool:
-	if not shop_open():
+	if not between_days():
 		return false
 	if id == "":
 		alloc.clear()
@@ -336,13 +340,15 @@ func zone_value(zone_i: int) -> float:
 
 ## What it costs to make a payable hazard (strike, rust) go away at dawn.
 func hazard_fix_cost(h: Dictionary) -> float:
+	if charter == "dry" and str(h.id) in ["strike", "rust"]:
+		return 0.0
 	return maxf(25.0, floor(maxf(Catalog.debt(day), haul_floor) * Catalog.HAZARD_PAY))
 
 func hazard_payable(h: Dictionary) -> bool:
 	return str(h.id) in ["strike", "rust"] and not bool(h.get("paid", false))
 
 func pay_hazard(i: int) -> bool:
-	if not shop_open() or i < 0 or i >= hazards.size():
+	if not between_days() or i < 0 or i >= hazards.size():
 		return false
 	var h: Dictionary = hazards[i]
 	if not hazard_payable(h):
@@ -465,7 +471,7 @@ func reshell_cost() -> float:
 	return Catalog.reshell_cost(shells)
 
 func can_reshell() -> bool:
-	return shop_open() and lifetime >= reshell_cost()
+	return at_boathouse() and scrip >= reshell_cost()
 
 func zone_cost(i: int) -> float:
 	return float(Catalog.zone(i).gate)
@@ -549,7 +555,7 @@ func shuck_hit(perfect := false) -> Dictionary:
 		out["pearls_found"] = found
 	out.opened = true
 	out.count = n
-	out.value = v * cash_mult()
+	out.value = v * hand_mult()
 	shuck_zone = -1
 	shuck_hp = 0.0
 	return out
@@ -567,20 +573,25 @@ func shuck_progress() -> float:
 func order_tip() -> float:
 	return floor(debt_due() * Catalog.ORDER_SHARE)
 
+## Oyster bar buys the player's catch only, not crew crates or kitchen tips.
+func hand_mult() -> float:
+	return cash_mult() * (1.35 if charter == "oyster" else 1.0)
+
 ## Sell pad: carried meat + everything in every beach's Meat Crate.
 func sell() -> float:
-	var base := meat_value + _sum(crate_values)
-	if base <= 0.0:
+	var hand := meat_value * hand_mult()
+	var automated := _sum(crate_values) * cash_mult()
+	var earned := hand + automated
+	if earned <= 0.0:
 		return 0.0
-	var earned := base * cash_mult()
-	day_hand += meat_value * cash_mult()
+	day_hand += hand
 	if phase == "work" and hand_delivered < Catalog.ORDER_SIZE:
 		hand_delivered = mini(Catalog.ORDER_SIZE, hand_delivered + meat_count)
 		if hand_delivered == Catalog.ORDER_SIZE:
 			earned += order_tip()
 			day_hand += order_tip()
 			stats["orders"] = int(stats.get("orders", 0)) + 1
-	day_crew += _sum(crate_values) * cash_mult()
+	day_crew += automated
 	stats["sold"] = int(stats.get("sold", 0)) + meat_count + int(crate_total())
 	meat_value = 0.0
 	meat_count = 0
@@ -627,19 +638,31 @@ func upgrade_cost(id: String) -> float:
 func upgrade_maxed(id: String) -> bool:
 	return level(id) >= int(Catalog.upgrade(id).get("max", 0))
 
-## The shops, hiring hall, gates and Pearl Merchant only open at dawn, before the day starts.
+## The first launch seals the loadout. No extra flag that could drift on save/resume.
 func shop_open() -> bool:
 	return phase == "prep"
 
+func at_boathouse() -> bool:
+	return shop_open() and day == 1
+
+func between_days() -> bool:
+	return shop_open() and day > 1
+
+func choose_charter(id: String) -> bool:
+	if not at_boathouse() or Catalog.charter(id).is_empty():
+		return false
+	charter = id
+	return true
+
 func buy_upgrade(id: String) -> bool:
-	if not shop_open():
+	if not at_boathouse():
 		return false
 	if Catalog.upgrade(id).is_empty() or upgrade_maxed(id):
 		return false
-	var c := upgrade_cost(id)
-	if cash < c:
+	var c := int(upgrade_cost(id))
+	if scrip < c:
 		return false
-	cash -= c
+	scrip -= c
 	upgrades[id] = level(id) + 1
 	return true
 
@@ -649,32 +672,34 @@ func train_cost(id: String) -> float:
 func train_maxed(id: String) -> bool:
 	return train_level(id) >= Catalog.TRAIN_MAX
 
-## Training needs at least one of that crew (robots: the lab too).
+## Courses apply to future hires; nobody is on the payroll at the Boathouse.
 func can_train(id: String) -> bool:
-	if not shop_open():
+	if not at_boathouse() or train_maxed(id):
 		return false
-	if Catalog.crew(id).is_empty() or owned(id) <= 0 or train_maxed(id):
+	var c := Catalog.crew(id)
+	if c.is_empty() or (c.robot and not lab):
 		return false
-	return cash >= train_cost(id)
+	return scrip >= train_cost(id)
 
 func train(id: String) -> bool:
 	if not can_train(id):
 		return false
-	cash -= train_cost(id)
+	scrip -= int(train_cost(id))
 	training[id] = train_level(id) + 1
 	return true
 
-func hire_cost(id: String) -> float:
-	return Catalog.crew_cost(id, owned(id))
+func hire_cost(id: String, offset := 0) -> float:
+	var price := Catalog.crew_cost(id, owned(id) + offset)
+	return floor(price * 0.8) if charter == "union" else price
 
 func batch_hire_cost(id: String, count: int) -> float:
 	var cost := 0.0
 	for i in count:
-		cost += Catalog.crew_cost(id, owned(id) + i)
+		cost += hire_cost(id, i)
 	return cost
 
 func can_hire(id: String) -> bool:
-	if not shop_open():
+	if not between_days():
 		return false
 	var c := Catalog.crew(id)
 	if c.is_empty():
@@ -701,24 +726,27 @@ func hire(id: String) -> bool:
 	return true
 
 func buy_lab() -> bool:
-	if not shop_open() or lab or cash < Catalog.ROBOTICS_LAB_COST:
+	if not at_boathouse() or lab or scrip < Catalog.ROBOTICS_LAB_COST:
 		return false
-	cash -= Catalog.ROBOTICS_LAB_COST
+	scrip -= Catalog.ROBOTICS_LAB_COST
 	lab = true
 	return true
 
 func factory_cost() -> float:
 	return Catalog.factory_cost(factory)
 
+func factory_maxed() -> bool:
+	return factory >= Catalog.FACTORY_MAX
+
 func buy_factory() -> bool:
-	if not shop_open() or not lab or cash < factory_cost():
+	if not at_boathouse() or not lab or factory_maxed() or scrip < factory_cost():
 		return false
-	cash -= factory_cost()
+	scrip -= int(factory_cost())
 	factory += 1
 	return true
 
 func unlock_zone(i: int) -> bool:
-	if not shop_open() or i != zones_unlocked or i >= Catalog.ZONES.size():
+	if not between_days() or i != zones_unlocked or i >= Catalog.ZONES.size():
 		return false
 	var c := zone_cost(i)
 	if cash < c:
@@ -727,26 +755,24 @@ func unlock_zone(i: int) -> bool:
 	zones_unlocked += 1
 	return true
 
-## Re-Shell: trade the whole operation for a Golden Shell (+50% cash forever).
+## The merchant now sells permanent shells instead of resetting a live run.
 func reshell() -> bool:
 	if not can_reshell():
 		return false
+	scrip -= int(reshell_cost())
 	shells += 1
 	stats["reshells"] = int(stats.get("reshells", 0)) + 1
-	_reset_run()
 	return true
 
-## Wipe the run (Re-Shell, broken knees, or a won game): keeps pets, pearls, Golden Shells, rank
-## and your records. Back to day 1 at dawn with the full loan.
+## Keep the wallet, equipment, training, robotics, shells, pets and records on this save.
 func _reset_run() -> void:
+	runs += 1
 	cash = 0.0
 	lifetime = 0.0
-	upgrades = {}
+	run_scrip = 0
+	charter = "oyster"
 	zones_unlocked = 1
 	crew = {}
-	training = {}
-	lab = false
-	factory = 0
 	bag = {}
 	meat_count = 0
 	meat_value = 0.0
@@ -778,7 +804,13 @@ func new_run() -> bool:
 	if phase != "over" and phase != "won":
 		return false
 	_reset_run()
-	runs += 1
+	return true
+
+## Leave between days without collecting an extra night or recording a win.
+func retire_run() -> bool:
+	if not between_days():
+		return false
+	_reset_run()
 	return true
 
 # ================================================================ the day
@@ -844,7 +876,7 @@ func fast_forward() -> float:
 
 ## Dawn only: pay extra off the loan. Clearing it wins the game.
 func pay_loan(amount: float) -> float:
-	if not shop_open():
+	if not between_days():
 		return 0.0
 	var p := minf(minf(amount, cash), loan_left)
 	if p <= 0.0:
@@ -855,6 +887,7 @@ func pay_loan(amount: float) -> float:
 		loan_left = 0.0
 		_win()
 		final_report = {"day": day, "won": true, "payoff": true, "bank_before": cash + p, "due": p, "bank_after": cash, "loan_left": 0.0}
+		_bank_scrip(final_report)
 	return p
 
 func _win() -> void:
@@ -862,9 +895,33 @@ func _win() -> void:
 	wins += 1
 	best_day = maxi(best_day, day)
 
+## Settle once, as part of the same transition as the shark's payment. Never pay
+## on viewing a report or restarting. A dawn payoff already received last night's share.
+func _bank_scrip(rep: Dictionary) -> void:
+	var detail := {}
+	if not rep.get("payoff", false):
+		if day_hand + day_crew > 0.0:
+			detail["Sales"] = Catalog.SALE_SCRIP
+		if hand_delivered >= Catalog.ORDER_SIZE:
+			detail["Kitchen"] = Catalog.ORDER_SCRIP
+		if rep.paid:
+			detail["Paid"] = Catalog.PAID_SCRIP
+			if best_zone() > 0:
+				detail["Coast"] = Catalog.BEACH_SCRIP * best_zone()
+	if rep.won:
+		detail["Loan cleared"] = Catalog.WIN_SCRIP
+	var gain := 0
+	for points in detail.values():
+		gain += int(points)
+	scrip += gain
+	run_scrip += gain
+	rep.merge({"scrip_detail": detail, "scrip_gain": gain, "run_scrip": run_scrip, "scrip": scrip})
+
 ## Nightfall: the shark collects. Returns the day's report for the summary screen:
 ## {day, hand, crew, stolen, earned, bank_before, due, paid, bank_after, loan_left, next_due, over, won, hazards}
 func end_day() -> Dictionary:
+	if phase != "work":
+		return {}
 	var due := debt_due()
 	var rep := {"day": day, "hand": day_hand, "crew": day_crew, "stolen": day_stolen * cash_mult(), "gamble": day_gamble, "earned": day_hand + day_crew,
 		"bank_before": cash, "due": due, "paid": cash >= due, "over": false, "won": false, "hazards": hazards.duplicate(true)}
@@ -891,6 +948,7 @@ func end_day() -> Dictionary:
 	rep.bank_after = cash
 	rep.loan_left = loan_left
 	rep.next_due = debt_due()
+	_bank_scrip(rep)
 	if phase in ["over", "won"]:
 		final_report = rep.duplicate(true)
 	return rep
@@ -898,7 +956,7 @@ func end_day() -> Dictionary:
 # ================================================================ pets
 func hatch(clam_id: String) -> String:
 	var c := Catalog.clam(clam_id)
-	if c.is_empty() or not shop_open() or pearls < int(c.cost):
+	if c.is_empty() or not at_boathouse() or pearls < int(c.cost):
 		return ""
 	pearls -= int(c.cost)
 	var weights: Array = c.weights
@@ -920,7 +978,7 @@ func hatch(clam_id: String) -> String:
 	return id
 
 func toggle_equip(i: int) -> bool:
-	if i < 0 or i >= pets.size():
+	if not at_boathouse() or i < 0 or i >= pets.size():
 		return false
 	if equipped.has(i):
 		equipped.erase(i)
@@ -931,6 +989,8 @@ func toggle_equip(i: int) -> bool:
 	return true
 
 func equip_best() -> void:
+	if not at_boathouse():
+		return
 	var idx: Array = []
 	for i in pets.size():
 		idx.append(i)
@@ -940,6 +1000,8 @@ func equip_best() -> void:
 
 ## Fuse three of the same pet into the next-rarity pet up (if one exists). Returns new id or "".
 func fuse(id: String) -> String:
+	if not at_boathouse():
+		return ""
 	var found: Array = []
 	for i in pets.size():
 		if str(pets[i]) == id:
@@ -1050,15 +1112,17 @@ func start_event(id: String) -> void:
 # ================================================================ guidance
 ## The "next goal" line on the HUD: always one concrete thing to do.
 func next_goal() -> String:
+	if at_boathouse():
+		return "Spend scrip at the stalls before launch. Your upgrades stay with this save."
 	if phase == "prep":
-		return "Dawn. Spend your bank, place your crew, then START DAY %d. Tonight he wants %s." % [day, Num.cash(debt_due())]
+		return "Hire crew or open gates before day %d. Tonight he wants %s." % [day, Num.cash(debt_due())]
 	if phase == "work" and debt_short() > 0.0 and int(stats.get("sold", 0)) > 0:
 		return "Make %s more before nightfall or the shark breaks your knees" % Num.cash(debt_short())
 	if phase == "work" and int(stats.get("sold", 0)) > 0 and debt_short() <= 0.0 and day_left > 20.0:
 		if zones_unlocked < Catalog.ZONES.size():
 			var gate := zone_cost(zones_unlocked)
 			var beach := str(Catalog.zone(zones_unlocked).name)
-			return "Open %s at dawn in BEACHES." % beach if cash >= debt_due() + gate else "Save %s more for %s after tonight’s cut." % [Num.cash(debt_due() + gate - cash), beach]
+			return "Open the gate to %s at dawn." % beach if cash >= debt_due() + gate else "Save %s more for %s after tonight’s cut." % [Num.cash(debt_due() + gate - cash), beach]
 		return "Bank %s to clear the loan at dawn." % Num.cash(loan_left)
 	if int(stats.get("caught", 0)) == 0:
 		return "Click the oysters on the beach to rake them up!"
@@ -1066,32 +1130,22 @@ func next_goal() -> String:
 		return "Walk to the SHUCK BENCH and stab oysters open (click!)"
 	if int(stats.get("sold", 0)) == 0:
 		return "Step on the green SELL PAD to sell your meat"
-	if level("rake") == 0 and level("bucket") == 0:
-		return "At dawn, buy Rake Power or a Bigger Bucket in the SHOP"
 	if zones_unlocked < 2:
 		return "Save %s to open the gate to Rocky Point" % Num.cash(zone_cost(1))
 	if owned("deckhand") == 0:
-		return "At dawn, hire your first Deckhand in CREW"
+		return "At dawn, hire your first Deckhand at the Hiring Hall"
 	if owned("shucker") == 0:
 		return "Hire a Shucker so the Dock Bin gets shucked"
 	if int(stats.get("deposited", 0)) == 0 and bin_total() < 1.0:
 		return "Click the DOCK BIN at HQ to dump your bucket in for your Shuckers"
 	if owned("coordinator") == 0:
 		return "Hire a Coordinator to sell crate meat for you"
-	if training.is_empty():
-		return "TRAIN a crew type in CREW: +25% work speed per level"
 	if free_slots("deckhand") == 0 and free_slots("shucker") == 0 and zones_unlocked < Catalog.ZONES.size() and cash < zone_cost(zones_unlocked):
-		return "Every beach is fully crewed. Open %s (%s) for more crew slots, or TRAIN the crew you have" % [Catalog.zone(zones_unlocked).name, Num.cash(zone_cost(zones_unlocked))]
-	if not lab and cash < Catalog.ROBOTICS_LAB_COST:
-		return "Grow the crew. Robotics Lab costs %s" % Num.cash(Catalog.ROBOTICS_LAB_COST)
+		return "Open %s (%s) for more crew slots" % [Catalog.zone(zones_unlocked).name, Num.cash(zone_cost(zones_unlocked))]
 	if not lab:
-		return "Build the Robotics Lab in the CREW menu!"
+		return "Save %d scrip for the Robotics Lab before your next run." % Catalog.ROBOTICS_LAB_COST
 	if owned("rakebot") == 0:
 		return "Build your first RakeBot"
-	if shells == 0 and not can_reshell():
-		return "Earn %s this run to Re-Shell for a Golden Shell" % Num.cash(reshell_cost())
-	if can_reshell():
-		return "You can RE-SHELL! +50% cash forever"
 	if zones_unlocked < Catalog.ZONES.size():
 		return "Next gate: %s for %s" % [Catalog.zone(zones_unlocked).name, Num.cash(zone_cost(zones_unlocked))]
 	return "You own the whole coast. Become Poseidon's Accountant."
@@ -1100,6 +1154,7 @@ func next_goal() -> String:
 func to_dict() -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "rng_state": str(rng.state), "final_report": final_report,
+		"scrip": scrip, "run_scrip": run_scrip, "charter": charter,
 		"event_id": event_id, "event_left": event_left, "event_timer": event_timer,
 		"shuck_zone": shuck_zone, "shuck_hp": shuck_hp, "perfect_streak": perfect_streak,
 		"day_stolen": day_stolen, "hand_delivered": hand_delivered, "haul_floor": haul_floor, "rally_left": rally_left, "table_forfeit": table_forfeit,
@@ -1121,6 +1176,12 @@ static func from_dict(d: Dictionary) -> Empire:
 	if int(d.get("version", 0)) < 2 or int(d.get("version", 0)) > SAVE_VERSION:
 		return e
 	e.cash = float(d.get("cash", 0.0))
+	# v2/v3 keep their owned equipment as permanent unlocks. No replay of old nights.
+	e.scrip = maxi(0, int(d.get("scrip", 0)))
+	e.run_scrip = maxi(0, int(d.get("run_scrip", 0)))
+	var selected := str(d.get("charter", "oyster"))
+	if not Catalog.charter(selected).is_empty():
+		e.charter = selected
 	e.lifetime = float(d.get("lifetime", 0.0))
 	e.total_earned = float(d.get("total_earned", 0.0))
 	e.pearls = int(d.get("pearls", 0))

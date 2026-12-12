@@ -17,6 +17,25 @@ func frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+func _visible_button(parent: Node, prefix: String) -> Button:
+	for b: Button in parent.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and b.text.begins_with(prefix):
+			return b
+	return null
+
+func _on_screen(control: Control) -> bool:
+	if not control.is_visible_in_tree():
+		return false
+	var rect := control.get_global_rect()
+	if not rect.has_area() or not control.get_viewport_rect().encloses(rect):
+		return false
+	var ancestor := control.get_parent()
+	while ancestor is Control:
+		if ancestor.clip_contents and not ancestor.get_global_rect().has_point(rect.get_center()):
+			return false
+		ancestor = ancestor.get_parent()
+	return true
+
 func _check_chimes() -> void:
 	var clean := true
 	for id in ["pop", "bucket", "perfect", "tier", "money", "paid", "pearl", "gus_hmph", "gus_hmm", "gus_laugh", "gus_bah", "gus_tsk", "gus_grumble"]:
@@ -56,11 +75,38 @@ func run(main: Node) -> int:
 	check(get_tree().get_nodes_in_group("oysters").size() >= 30, "oyster beds are growing (%d)" % get_tree().get_nodes_in_group("oysters").size())
 	check(main.refs.gates.size() == 7, "all gates closed on a fresh save")
 	# --- a run opens on the dawn screen; the HUD hides until the day starts
-	check(e.phase == "prep" and e.day == 1 and main.dawn != null and main.dawn.is_inside_tree(), "a new run opens on the dawn screen")
+	check(e.at_boathouse() and main.dawn != null and main.dawn.grid.get_child_count() == 3, "a new save opens at the Boathouse with three charters")
 	check(not main.hud.visible and not av.input_enabled, "the HUD and the fisherman wait at dawn")
+	main.open_pause()
+	await frames(2)
+	check(not main.dawn_layer.visible and not main.ui.visible, "pause hides the clipboard instead of stacking menus")
+	main.close_pause()
+	await frames(2)
+	check(main.dawn_layer.visible and not main.hud.visible and not av.input_enabled, "resume restores the clipboard, not work controls")
 	main.open_menu("shop")
 	check(main.menu == null, "booth menus stay shut while the dawn screen is up")
-	check(Game.start_day() and e.phase == "work", "START DAY")
+	check(Game.choose_charter("union") and e.charter == "union", "sign a charter before launch")
+	main.dawn.walk.emit()
+	await frames(2)
+	e.scrip = 300
+	e.pearls = 100
+	av.step_up(_station("crew", 0))
+	await frames(2)
+	var figurine: ShopItem
+	for item in main.refs.shop_items:
+		if item.id == "shucker":
+			figurine = item
+	check(figurine != null and "scrip" in figurine.info().tag and figurine.press() and e.train_level("shucker") == 1 and e.crew.is_empty(), "Boathouse figurines train future hires for scrip")
+	av.step_back()
+	check(Game.buy_lab() and Game.buy_factory(), "research permanent automation before launch")
+	var pid := Game.hatch("common")
+	await frames(3)
+	check(pid != "" and av.pets.size() == 1, "hatched %s follows you" % pid)
+	main.open_prep()
+	await frames(2)
+	check(Game.choose_charter("oyster"), "switch charters freely before launch")
+	main.dawn.go_b.pressed.emit()
+	check(e.phase == "work" and not Game.choose_charter("dry"), "launch locks the charter")
 	await frames(3)
 	check(main.dawn == null and main.hud.visible and av.input_enabled, "starting the day closes the dawn screen")
 	check(not main.hud.ledger.visible and not main.hud.belt.visible, "no ledger or empty belt obstructs the opening view")
@@ -108,12 +154,16 @@ func run(main: Node) -> int:
 		guard += 1
 		av.act()
 	check(not e.has_oysters() and e.meat_count >= 3, "shucking turns oysters into meat (%d)" % e.meat_count)
+	await frames(2)
+	var quote := e.meat_value * e.cash_mult() * 1.35
+	check(main.hud.value_lbl.text == Num.cash(quote), "carried meat preview includes the Oyster bar charter")
 	# --- sell
 	var cash0 := e.cash
 	var sell := _station("sell", 0)
 	av.global_position = sell.global_position + Vector3(0, 0.3, 0)
 	await frames(4)
 	check(e.cash > cash0 and e.meat_count == 0, "stepping on the sell pad sells (%s)" % Num.cash(e.cash))
+	check(is_equal_approx(e.cash - cash0, quote), "sell dock pays the quoted value")
 	check(main.hud.last_sale == e.cash - cash0 and main.hud.sale_left > 0.0, "a hand delivery produces one receipt for the actual payout")
 	var receipt: float = main.hud.last_sale
 	e.crates[0] = 1.0
@@ -133,7 +183,7 @@ func run(main: Node) -> int:
 	av.step_up(shop_st)
 	await frames(3)
 	check(av.counter == "shop" and av.seated and rake_item.available() and main.hud.at_table, "use steps you up to Tackle & Tools")
-	check(not rake_item.press(false) and "dawn" in str(rake_item.info().get("note", "")), "mid-day the goods are look-only")
+	check(not rake_item.press(false) and not rake_item.info().can, "mid-day the goods are look-only")
 	var pad_b := InputEventJoypadButton.new()
 	pad_b.button_index = JOY_BUTTON_B
 	pad_b.pressed = true
@@ -144,11 +194,24 @@ func run(main: Node) -> int:
 	main.open_menu("map")
 	await frames(2)
 	check(main.menu != null and main.menu.list.get_child_count() > 0, "the map opens")
-	main.close_menu()
+	check(not main.hud.visible and not av.hands.layer.visible, "map replaces the work HUD and hands")
+	var travel := _visible_button(main.menu, "GO")
+	check(travel != null and not travel.disabled, "travel to open beaches stays available while purchases are locked")
+	if travel != null and not travel.disabled:
+		travel.pressed.emit()
+	else:
+		main.close_menu()
 	await frames(2)
 	check(main.menu == null and av.input_enabled, "menu closes")
-	e.phase = "prep"    # dawn for the shopping below (the real transitions are tested further down)
-	check(Game.buy_upgrade("rake") and e.level("rake") == 1, "buy Rake Power at dawn")
+	check(main.hud.visible and av.hands.layer.visible, "leaving the map restores the work view")
+	Game.force_end_day()
+	await frames(2)
+	main.report._finish_now()
+	main.report._continue()
+	await frames(2)
+	main.dawn.walk.emit()
+	await frames(2)
+	check(e.day == 2 and not Game.buy_upgrade("rake") and e.level("rake") == 0, "day two: gear is locked even with scrip")
 	# --- gates
 	check(Game.unlock_zone(1), "unlock Rocky Point")
 	await frames(3)
@@ -156,7 +219,11 @@ func run(main: Node) -> int:
 	main.menu = null
 	# --- crew
 	e.cash = 1e7
-	for id in ["deckhand", "deckhand", "shucker", "coordinator"]:
+	av.step_up(_station("crew", 0))
+	await frames(2)
+	check(figurine.info().act == "Hire" and figurine.press() and e.owned("shucker") == 1 and not figurine.press(true), "same figurine now hires for cash with no training alternate")
+	av.step_back()
+	for id in ["deckhand", "deckhand", "coordinator"]:
 		Game.hire(id)
 	await frames(3)
 	check(main.crew_yard.npcs.get("deckhand", []).size() == 2, "hired deckhands appear")
@@ -174,7 +241,7 @@ func run(main: Node) -> int:
 	av.use()
 	check(e.bag_count() == 0 and float(e.bins[0]) >= 3.9, "use at the Dock Bin dumps the bucket there (%s)" % e.bins[0])
 	var lv0 := e.train_level("shucker")
-	check(Game.train("shucker") and e.train_level("shucker") == lv0 + 1, "train Shuckers")
+	check(not Game.train("shucker") and e.train_level("shucker") == lv0, "training stays fixed during a run")
 	var sh: Node = main.crew_yard.npcs.get("shucker", [])[0]
 	var sh_start: Vector3 = sh.position
 	for i in 90:
@@ -196,14 +263,11 @@ func run(main: Node) -> int:
 	check(Game.hire("deckhand"), "hire into the new beach")
 	await frames(3)
 	check(int(e.assignment()["deckhand"][2]) == Catalog.crew_slots(2, "deckhand") and main.crew_yard.shown_at("deckhand", 2) > moved_before, "crew move up to the new best beach")
-	check(Game.buy_lab() and Game.hire("rakebot"), "robots: lab + RakeBot")
+	check(not Game.buy_factory() and Game.hire("rakebot"), "robots: hire with permanent lab but no further research")
 	await frames(2)
 	check(main.crew_yard.npcs.get("rakebot", []).size() == 1, "RakeBot shows up")
 	# --- pets
-	e.pearls = 100
-	var pid := Game.hatch("common")
-	await frames(3)
-	check(pid != "" and av.pets.size() == 1, "hatched %s follows you" % pid)
+	check(Game.hatch("common") == "" and av.pets.size() == 1, "no hatching between days")
 	# --- events
 	e.start_event("golden_tide")
 	check(is_equal_approx(e.cash_mult(), Catalog.quality_mult(e.level("quality")) * e.shell_mult() * e.pet_mult() * 2.0), "Golden Tide doubles cash")
@@ -249,6 +313,7 @@ func run(main: Node) -> int:
 	await frames(3)
 	check(main.pause_menu != null and get_tree().paused, "Esc opens the pause menu and pauses the world")
 	check(not main.avatar.input_enabled, "pause releases the mouse / stops input")
+	check(not main.ui.visible and not av.hands.layer.visible, "pause hides the work view")
 	var cash_paused := e.cash
 	for p in ["howto", "controls", "settings", "main"]:
 		main.pause_menu.show_page(p)
@@ -277,6 +342,7 @@ func run(main: Node) -> int:
 	main.close_pause()
 	await frames(2)
 	check(main.pause_menu == null and not get_tree().paused and main.avatar.input_enabled, "resume unpauses")
+	check(main.ui.visible and av.hands.layer.visible, "resume restores the work view")
 	# --- rebinding
 	var j := InputEventKey.new()
 	j.physical_keycode = KEY_J
@@ -342,21 +408,37 @@ func run(main: Node) -> int:
 	check(main.crew_yard.shown_at("deckhand", 0) == mini(shal + 1, CrewYard.MAX_SHOWN.deckhand), "the placement shows on the beach")
 	main.open_prep()
 	await frames(2)
+	check(main.dawn.go_b.is_visible_in_tree() and not main.dawn.grid.is_visible_in_tree() and not main.dawn.pay_all.is_visible_in_tree(), "dawn initially prioritizes starting work, not allocation or payments")
+	var details := main.dawn.find_child("DayDetails", true, false) as Button
+	check(details != null and _on_screen(details) and _on_screen(main.dawn.go_b), "Start and Day details are on screen")
+	if details != null:
+		details.pressed.emit()
+		await frames(4)
+		check(_on_screen(main.dawn.bank_lbl), "one click reveals the bank in a usable details panel")
+		var back := _visible_button(main.dawn, "Back")
+		check(back != null and _on_screen(back), "day details have a visible return action")
+		if back != null:
+			back.pressed.emit()
+			await frames(2)
+			check(_on_screen(main.dawn.go_b) and not main.dawn.bank_lbl.is_visible_in_tree(), "Back returns to the short dawn summary")
 	main.dawn.show_tab("beaches")
 	await frames(2)
-	check(main.dawn.grid.get_child_count() > 0, "the dawn clipboard shows crew placement")
+	check(main.dawn.grid.is_visible_in_tree() and main.dawn.grid.get_child_count() > 0, "the dawn clipboard shows crew placement on request")
 	main.dawn.walk.emit()
 	await frames(2)
 	check(main.dawn == null and main.hud.visible and main.avatar.input_enabled and e.phase == "prep", "walk the stalls at dawn with the clock stopped")
 	var lv_rake := e.level("rake")
-	e.cash += e.upgrade_cost("rake")
 	var stall_rake: ShopItem = null
 	for it_node in main.refs.shop_items:
 		if (it_node as ShopItem).booth == "shop" and (it_node as ShopItem).id == "rake":
 			stall_rake = it_node
 	main.avatar.step_up(_station("shop", 0))
 	await frames(2)
-	check(stall_rake.press(false) and e.level("rake") == lv_rake + 1, "buy the rake off the Tackle & Tools counter")
+	Input.action_press("ledger")
+	await frames(2)
+	check(main.dawn == null and main.avatar.counter == "shop", "item details don't open the clipboard over a counter")
+	Input.action_release("ledger")
+	check(not stall_rake.info().can and not stall_rake.press(false) and e.level("rake") == lv_rake, "run cash and scrip cannot upgrade tools between days")
 	main.avatar.step_back()
 	main.open_prep()
 	await frames(2)
@@ -372,10 +454,23 @@ func run(main: Node) -> int:
 	check(main.report != null and e.phase == "prep" and e.day == day0 + 1 and is_equal_approx(e.cash, 500.0), "nightfall: the shark takes his cut, the report shows")
 	check(main.pause_menu == null and not main.avatar.input_enabled, "the report holds the game")
 	main.report._finish_now()
+	check(not main.report.rows.is_visible_in_tree() and not main.report.btn.disabled, "nightfall continues without reading the breakdown")
+	var after_payment := e.cash
+	var after_scrip := e.scrip
+	main.report.details_toggle.pressed.emit()
+	await frames(2)
+	main.report._finish_now()
+	var row_count: int = main.report.rows.get_child_count()
+	check(main.report.rows.is_visible_in_tree() and row_count > 0, "one click reveals the nightfall breakdown")
+	main.report.details_toggle.pressed.emit()
+	check(not main.report.rows.is_visible_in_tree(), "the breakdown collapses without advancing")
+	main.report.details_toggle.pressed.emit()
+	check(main.report.rows.get_child_count() == row_count and e.cash == after_payment and e.scrip == after_scrip, "reopening details neither duplicates rows nor settles twice")
 	main.report._continue()
 	await frames(3)
 	check(main.report == null and main.dawn != null, "after the report: dawn")
 	# --- call it a day early: refused while short, fast-forwards the crew once covered
+	e.hazards.clear()  # a random strike could idle the only shucker for this timing check
 	main.dawn.start_day.emit()
 	await frames(2)
 	e.cash = 0.0
@@ -400,12 +495,27 @@ func run(main: Node) -> int:
 	Game.force_end_day()
 	await frames(3)
 	check(e.phase == "over" and main.report != null, "short on cash: he breaks your knees")
+	var banked := e.scrip
+	check(main.report.report.scrip == banked and main.report.report.run_scrip > 0, "loss report includes permanent bank and this run's earnings")
 	main.report._finish_now()
 	main.report._continue()
 	await frames(8)
 	check(e.phase == "prep" and e.day == 1 and e.zones_unlocked == 1 and e.crew.is_empty(), "a new run starts on day 1")
 	check(main.refs.gates.size() == 7 and main.dawn != null, "the coast resets and dawn opens")
 	check(is_instance_valid(main.avatar) and main.avatar.pets.size() == 1, "pets survive broken knees")
+	check(e.runs == 2 and e.scrip == banked and e.lab and e.factory == 1 and e.train_level("shucker") == 1, "wallet, training and robotics survive broken knees")
+	main.dawn.walk.emit()
+	await frames(2)
+	main.avatar.step_up(_station("shop", 0))
+	await frames(2)
+	for it in main.refs.shop_items:
+		if it.id == "rake":
+			stall_rake = it
+	check(stall_rake.press() and e.level("rake") == 1 and e.scrip == banked - 3, "spend the saved scrip at the tool counter")
+	main.avatar.step_back()
+	check(Game.reshell() and e.shells == 1 and e.runs == 2 and e.level("rake") == 1, "buy a permanent Golden Shell without a reset")
+	main.open_prep()
+	await frames(2)
 	# --- Old Gus's table: sit down, shoot dice, play War, see it on the table
 	main.dawn.start_day.emit()
 	await frames(2)
@@ -476,15 +586,12 @@ func run(main: Node) -> int:
 	check(not gu.game.busy and gu.last.has("bj") and gt.cards.size() >= 4, "the blackjack hand is dealt and settled on the table")
 	gu.leave()
 	await frames(2)
-	# --- re-shell rebuilds the world
-	e.phase = "prep"    # the Pearl Merchant only deals at dawn
-	e._earn(e.reshell_cost())
-	check(Game.reshell(), "Re-Shell")
-	await get_tree().create_timer(1.6).timeout
-	await frames(5)
-	check(e.shells == 1 and e.zones_unlocked == 1, "run reset with a Golden Shell")
-	check(main.refs.gates.size() == 7, "gates are back after the Re-Shell")
-	check(is_instance_valid(main.avatar) and main.avatar.pets.size() == 1, "pets survive the Re-Shell")
+	e.cash = e.debt_due()
+	Game.force_end_day()
+	await frames(2)
+	main.report._finish_now()
+	main.report._continue()
+	await frames(3)
 	# Clearing the balance from dawn must land on a real, resumable ending.
 	e.cash = e.loan_left
 	await frames(2)
@@ -494,7 +601,30 @@ func run(main: Node) -> int:
 	check(e.phase == "won" and main.dawn == null and main.report != null and main.report.report.payoff, "dawn payoff opens victory instead of trapping the player in the shop")
 	main.report.continued.emit()
 	await frames(6)
-	check(e.wins == 1 and e.phase == "prep" and main.dawn != null, "a win continues to a playable new run with the record intact")
+	check(e.wins == 1 and e.at_boathouse() and main.dawn != null and e.level("rake") == 1 and e.shells == 1 and e.runs == 3, "a win returns to the Boathouse with records and purchases intact")
+	main.dawn.start_day.emit()
+	await frames(2)
+	e.cash = e.debt_due() + 900.0
+	Game.force_end_day()
+	await frames(2)
+	main.report._finish_now()
+	main.report._continue()
+	await frames(3)
+	var retire := main.dawn.find_child("RetireRun", true, false) as Button
+	check(retire != null and retire.is_visible_in_tree(), "retirement is available between days")
+	if retire != null:
+		banked = e.scrip
+		retire.pressed.emit()
+		await frames(2)
+		var cancel := main.dawn.find_child("CancelRetire", true, false) as Button
+		cancel.pressed.emit()
+		check(e.runs == 3 and e.cash == 900.0, "cancel retirement without losing this run")
+		await frames(2)
+		(main.dawn.find_child("RetireRun", true, false) as Button).pressed.emit()
+		await frames(2)
+		(main.dawn.find_child("ConfirmRetire", true, false) as Button).pressed.emit()
+		await frames(8)
+		check(main.dawn != null and e.at_boathouse() and e.cash == 0 and e.scrip == banked and e.runs == 4 and e.wins == 1, "confirmed retirement returns to the Boathouse, no duplicate payout")
 	# --- title screen (built standalone; the real one sits behind a scene reload)
 	var tm := TitleMenu.new()
 	main.add_child(tm)
@@ -504,6 +634,12 @@ func run(main: Node) -> int:
 	tm.show_page("settings")
 	await frames(2)
 	check(tm.page == "settings" and tm.holder.get_child_count() > 0, "title settings page renders")
+	var audio := _visible_button(tm, "Show more audio")
+	check(audio != null, "detailed audio settings are initially collapsed")
+	if audio != null:
+		audio.pressed.emit()
+		await frames(2)
+		check(_visible_button(tm, "Hide more audio") != null, "one click opens the audio mix")
 	tm.show_page("load")
 	await frames(2)
 	check(tm.page == "load", "title load page renders")

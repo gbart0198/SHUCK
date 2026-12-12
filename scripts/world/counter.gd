@@ -4,7 +4,6 @@ class_name Counter
 ## Each item gets: a little model, a price tag, an info card and what a press does.
 ## Purchases still go through the Game.* wrappers, so dawn-only rules, sounds and toasts hold.
 
-static var reshell_confirm := 0
 static var table: GambleUI          # set while you're seated at Old Gus's table
 
 const GAME_NAMES := {"dice": "Shoot Dice", "war": "War", "blackjack": "Blackjack"}
@@ -13,15 +12,27 @@ const ACT_HELP := {"stand": "Keep your hand. Gus plays his.", "double": "Double 
 const ROLE_UNIT := {"catch": "raked/s", "shuck": "shucked/s", "sell": "sold/s"}
 
 # ------------------------------------------------------------------ helpers
-static func _closed(e: Empire) -> bool:
-	return not e.shop_open()
-
 static func _priced(title: String, sub: String, lines: Array, cost: float, can_afford: bool, act := "Buy", alt := "") -> Dictionary:
 	var e := Game.empire
 	var open := e.shop_open()
 	return {"title": title, "sub": sub, "lines": lines, "price": Num.cash(cost), "tag": Num.cash(cost),
 		"can": open and can_afford, "act": act if open else "", "alt": alt if open else "",
-		"note": "" if open else "The stalls sell at dawn."}
+		"note": "" if open else "Look only while you work. The stalls sell at dawn."}
+
+## Permanent gear: paid in scrip, only before a run. One press buys. Held repeat is
+## disabled in Avatar before a run, so keeping a finger down can not spend twice.
+static func _permanent(title: String, sub: String, lines: Array, cost: int, can_afford: bool, act := "Buy") -> Dictionary:
+	var e := Game.empire
+	var tag := "%d scrip" % cost
+	if not e.shop_open():
+		return {"title": title, "sub": sub, "lines": lines + ["%d scrip in your pouch" % e.scrip], "price": tag, "tag": tag,
+			"can": false, "act": "", "alt": "", "note": "Look only while you work."}
+	if not e.at_boathouse():
+		return {"title": title, "sub": sub, "lines": lines + ["%d scrip in your pouch" % e.scrip], "price": tag, "tag": tag,
+			"can": false, "act": "", "alt": "", "note": "Before a run only."}
+	return {"title": title, "sub": sub, "lines": lines + ["%d scrip in your pouch" % e.scrip], "price": tag, "tag": tag,
+		"can": can_afford, "act": act if can_afford else "", "alt": "",
+		"note": "Permanent. Survives every run."}
 
 static func _place(root: Node3D, item: ShopItem, x: float, refs: Dictionary, tagged := true) -> void:
 	item.position = Vector3(x, 1.19, 0.62)
@@ -53,9 +64,13 @@ static func _tools(root: Node3D, refs: Dictionary) -> void:
 		it.info_fn = func() -> Dictionary:
 			var e := Game.empire
 			if e.upgrade_maxed(id):
-				return {"title": str(u.name), "sub": "LEVEL %d  ·  MAXED" % e.level(id), "lines": [str(u.desc)], "price": "", "tag": "Maxed", "can": false, "act": "", "alt": ""}
-			return _priced(str(u.name), "LEVEL %d" % e.level(id), [str(u.desc), effect(id)], e.upgrade_cost(id), e.cash >= e.upgrade_cost(id))
-		it.press_fn = func(_alt: bool) -> bool: return Game.buy_upgrade(id)
+				return {"title": str(u.name), "sub": "LEVEL %d  ·  MAXED" % e.level(id), "lines": [str(u.desc), "Permanent. %d scrip in your pouch" % e.scrip], "price": "", "tag": "Maxed", "can": false, "act": "", "alt": ""}
+			var cost := int(e.upgrade_cost(id))
+			return _permanent(str(u.name), "LEVEL %d  ·  PERMANENT" % e.level(id), [str(u.desc), effect(id)], cost, e.scrip >= cost, "Buy")
+		it.press_fn = func(_alt: bool) -> bool:
+			if not Game.empire.at_boathouse():
+				return false
+			return Game.buy_upgrade(id)
 		_place(root, it, _row_x(i, n), refs)
 
 static func _crew(root: Node3D, refs: Dictionary) -> void:
@@ -77,26 +92,61 @@ static func _crew(root: Node3D, refs: Dictionary) -> void:
 			it.info_fn = func() -> Dictionary:
 				var e := Game.empire
 				if not e.lab:
-					return _priced("Robotics Lab", "BLUEPRINTS", ["Unlocks RakeBots, ShuckBot 3000s and Sell Drones."], Catalog.ROBOTICS_LAB_COST, e.cash >= Catalog.ROBOTICS_LAB_COST, "Build")
-				return _priced("Mega-Factory", "LEVEL %d" % e.factory, ["Doubles every robot's output.", "Robots now ×%s" % Num.short(e.robot_mult())], e.factory_cost(), e.cash >= e.factory_cost(), "Expand")
-			it.press_fn = func(_alt: bool) -> bool: return Game.buy_factory() if Game.empire.lab else Game.buy_lab()
+					return _permanent("Robotics Lab", "BLUEPRINTS  ·  PERMANENT", ["Unlocks RakeBots, ShuckBot 3000s and Sell Drones.", "Hire robots at dawn with cash."], int(Catalog.ROBOTICS_LAB_COST), e.scrip >= int(Catalog.ROBOTICS_LAB_COST), "Build")
+				if e.factory_maxed():
+					return {"title": "Mega-Factory", "sub": "LEVEL %d  ·  MAXED" % e.factory, "lines": ["Doubles every robot's output.", "Robots now ×%s" % Num.short(e.robot_mult()), "Permanent. %d scrip in your pouch" % e.scrip], "price": "", "tag": "Maxed", "can": false, "act": "", "alt": ""}
+				return _permanent("Mega-Factory", "LEVEL %d  ·  PERMANENT" % e.factory, ["Doubles every robot's output.", "Robots now ×%s" % Num.short(e.robot_mult())], int(e.factory_cost()), e.scrip >= int(e.factory_cost()), "Build")
+			it.press_fn = func(_alt: bool) -> bool:
+				if not Game.empire.at_boathouse():
+					return false
+				if Game.empire.lab:
+					return Game.buy_factory()
+				return Game.buy_lab()
 		else:
 			var robot := bool(cd.robot)
 			it = ShopItem.new().setup("crew", id, crew_model(id), Vector3(0.3, 0.42, 0.3))
 			it.show_fn = func() -> bool: return not robot or Game.empire.lab
 			it.info_fn = func() -> Dictionary:
 				var e := Game.empire
-				var word := "Upgrade" if robot else "Train"
-				var lines: Array = [str(cd.desc), "%d hired  ·  %d / %d slots" % [e.owned(id), e.owned(id), e.total_slots(id)],
+				var word := "Firmware" if robot else "Training"
+				if e.at_boathouse():
+					if robot and not e.lab:
+						var tag0 := "%d scrip" % int(e.train_cost(id))
+						return {"title": str(cd.name), "sub": "NEEDS THE LAB", "lines": [str(cd.desc), "Build the Robotics Lab first.", "%d scrip in your pouch" % e.scrip], "price": tag0, "tag": tag0,
+							"can": false, "act": "", "alt": "", "note": "Before a run only."}
+					if e.train_maxed(id):
+						return {"title": str(cd.name), "sub": "%s  ·  MAXED" % word.to_upper(), "lines": [str(cd.desc), "%s ×%s each" % [ROLE_UNIT.get(str(cd.role), "/s"), Num.short(e.unit_rate(id) * e.crew_mult())], "Permanent. %d scrip in your pouch" % e.scrip], "price": "", "tag": "Maxed", "can": false, "act": "", "alt": ""}
+					var cost := int(e.train_cost(id))
+					var lines: Array = [str(cd.desc), "%s %s each  ·  %s level %d" % [Num.short(e.unit_rate(id) * e.crew_mult()), ROLE_UNIT.get(str(cd.role), "/s"), word, e.train_level(id)]]
+					return _permanent(str(cd.name), "%s  ·  +25%% SPEED" % word.to_upper(), lines, cost, e.scrip >= cost, word)
+				if not e.shop_open():
+					var tag1 := Num.cash(e.hire_cost(id))
+					var lines1: Array = [str(cd.desc), "%d hired  ·  %d / %d slots" % [e.owned(id), e.owned(id), e.total_slots(id)],
+						"%s %s each" % [Num.short(e.unit_rate(id) * e.crew_mult()), ROLE_UNIT.get(str(cd.role), "/s")]]
+					return {"title": str(cd.name), "sub": "HIRE  ·  LOOK ONLY", "lines": lines1, "price": tag1, "tag": tag1,
+						"can": false, "act": "", "alt": "", "note": "Look only while you work."}
+				var lines2: Array = [str(cd.desc), "%d hired  ·  %d / %d slots" % [e.owned(id), e.owned(id), e.total_slots(id)],
 					"%s %s each  ·  %s level %d" % [Num.short(e.unit_rate(id) * e.crew_mult()), ROLE_UNIT.get(str(cd.role), "/s"), word, e.train_level(id)]]
 				var full := e.free_slots(id) <= 0
-				var d := _priced(str(cd.name), "HIRE  ·  " + ("BEACHES FULL" if full else Num.cash(e.hire_cost(id))), lines, e.hire_cost(id), not full and e.cash >= e.hire_cost(id), "Hire")
-				if e.owned(id) > 0 and not e.train_maxed(id) and e.shop_open():
-					d.alt = "%s +25%%  %s" % [word, Num.cash(e.train_cost(id))]
+				var d := _priced(str(cd.name), "HIRE  ·  " + ("SLOTS FULL" if full else Num.cash(e.hire_cost(id))), lines2, e.hire_cost(id), not full and e.cash >= e.hire_cost(id), "Hire")
 				if full:
 					d.tag = "Full"
+				if robot and not e.lab:
+					d.can = false
+					d.act = ""
+					d.note = "Needs the Robotics Lab."
 				return d
-			it.press_fn = func(alt: bool) -> bool: return Game.train(id) if alt else Game.hire(id)
+			it.press_fn = func(alt: bool) -> bool:
+				var e := Game.empire
+				if e.at_boathouse():
+					if alt:
+						return false
+					if Catalog.crew(id).get("robot", false) and not e.lab:
+						return false
+					return Game.train(id)
+				if alt:
+					return false
+				return Game.hire(id)
 		_place(root, it, _row_x(i, n), refs)
 
 static func _pets(root: Node3D, refs: Dictionary) -> void:
@@ -109,17 +159,22 @@ static func _pets(root: Node3D, refs: Dictionary) -> void:
 		var it := ShopItem.new().setup("pets", cid, m, Vector3(0.3, 0.22, 0.3))
 		it.info_fn = func() -> Dictionary:
 			var e := Game.empire
-			var d := _priced(str(cl.name), "MYSTERY PET", ["Hatch a companion that multiplies every sale.", "%s pearls in your pouch" % Num.short(float(e.pearls))], 0.0, e.pearls >= int(cl.cost), "Hatch")
-			d.price = "%d pearls" % int(cl.cost)
-			d.tag = "%d pearls" % int(cl.cost)
-			return d
+			var tag := "%d pearls" % int(cl.cost)
+			if not e.at_boathouse():
+				var why := "Look only while you work." if not e.shop_open() else "Before a run only."
+				return {"title": str(cl.name), "sub": "MYSTERY PET", "lines": ["Hatch a companion that multiplies every sale.", "%s pearls in your pouch" % Num.short(float(e.pearls))], "price": tag, "tag": tag,
+					"can": false, "act": "", "alt": "", "note": why}
+			return {"title": str(cl.name), "sub": "MYSTERY PET", "lines": ["Hatch a companion that multiplies every sale.", "%s pearls in your pouch" % Num.short(float(e.pearls))], "price": tag, "tag": tag,
+				"can": e.pearls >= int(cl.cost), "act": "Hatch" if e.pearls >= int(cl.cost) else "", "alt": "", "note": "Fuse and equip here too."}
 		it.press_fn = func(_alt: bool) -> bool:
+			if not Game.empire.at_boathouse():
+				return false
 			var ok := Game.hatch(cid) != ""
 			if ok:
 				Game.equip_best()
 			return ok
 		_place(root, it, -1.3 + i * 0.62, refs)
-	# the pets' cushion: see your team, fuse three of a kind
+	# the pets' cushion: see your team, fuse three of a kind (before a run only)
 	var cushion := Node3D.new()
 	cushion.add_child(MeshFactory.sphere(0.17, Color("8b4a56"), Vector3(0, 0.05, 0), Vector3(1.3, 0.35, 1.0)))
 	cushion.add_child(MeshFactory.sphere(0.05, Color("e7c26a"), Vector3(0.12, 0.1, 0.05)))
@@ -132,9 +187,16 @@ static func _pets(root: Node3D, refs: Dictionary) -> void:
 				names.append(str(Catalog.pet(str(e.pets[int(k)])).name))
 		var fuse := fusable()
 		var lines: Array = [", ".join(names) if not names.is_empty() else "No pets yet.", "Sales ×%s" % Num.short(e.pet_mult())]
+		if not e.at_boathouse():
+			var why := "Look only while you work." if not e.shop_open() else "Before a run only."
+			return {"title": "Your pets", "sub": "%d HATCHED" % e.pets.size(), "lines": lines, "price": "", "tag": "×%s" % Num.short(e.pet_mult()),
+				"can": false, "act": "", "alt": "", "note": why}
+		var can := fuse != ""
 		return {"title": "Your pets", "sub": "%d HATCHED" % e.pets.size(), "lines": lines, "price": "", "tag": "×%s" % Num.short(e.pet_mult()),
-			"can": fuse != "" and e.shop_open(), "act": ("Fuse three %s" % Catalog.pet(fuse).name) if fuse != "" and e.shop_open() else "", "alt": ""}
+			"can": can, "act": ("Fuse three %s" % Catalog.pet(fuse).name) if can else "", "alt": "", "note": "Free to fuse here."}
 	perch.press_fn = func(_alt: bool) -> bool:
+		if not Game.empire.at_boathouse():
+			return false
 		var f := fusable()
 		if f == "":
 			return false
@@ -159,20 +221,11 @@ static func _reshell(root: Node3D, refs: Dictionary) -> void:
 	var it := ShopItem.new().setup("reshell", "shell", m, Vector3(0.5, 0.3, 0.4))
 	it.info_fn = func() -> Dictionary:
 		var e := Game.empire
-		var lines: Array = ["Sell the whole operation for a Golden Shell: +50% cash forever. The run starts over on day 1.",
-			"Shells %d  ·  cash ×%s" % [e.shells, Num.short(e.shell_mult())], "Earned this run %s of %s" % [Num.short(e.lifetime), Num.short(e.reshell_cost())]]
-		var d := _priced("Golden Shell", "RE-SHELL", lines, e.reshell_cost(), e.can_reshell(), "Press again to confirm" if Time.get_ticks_msec() < reshell_confirm else "Re-Shell")
-		d.tag = "Golden Shell"
-		return d
+		return _permanent("Golden Shell", "PERMANENT  ·  +50% CASH", ["Golden Shell: +50% cash forever.", "Shells %d  ·  cash ×%s" % [e.shells, Num.short(e.shell_mult())]], int(e.reshell_cost()), e.can_reshell(), "Buy")
 	it.press_fn = func(_alt: bool) -> bool:
-		if not Game.empire.can_reshell() or not Game.empire.shop_open():
-			return Game.reshell()
-		if Time.get_ticks_msec() < reshell_confirm:
-			reshell_confirm = 0
-			return Game.reshell()
-		reshell_confirm = Time.get_ticks_msec() + 4000
-		Sfx.play("door", -6.0)
-		return false
+		if not Game.empire.at_boathouse():
+			return false
+		return Game.reshell()
 	_place(root, it, 0.0, refs)
 
 static func effect(id: String) -> String:

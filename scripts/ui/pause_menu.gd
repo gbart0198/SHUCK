@@ -34,7 +34,7 @@ func _ready() -> void:
 	add_child(win)
 	var v := UiKit.vbox(12)
 	win.add_child(v)
-	title_lbl = UiKit.title("Paused", 48, UiKit.CREAM)
+	title_lbl = UiKit.title("Paused", UiKit.L, UiKit.CREAM)
 	v.add_child(title_lbl)
 	v.add_child(UiKit.rule(Color(UiKit.SAND, 0.3)))
 	var scroll := ScrollContainer.new()
@@ -77,7 +77,7 @@ func _clear() -> void:
 		c.queue_free()
 
 func _btn(text: String, cb: Callable, color := UiKit.ORANGE) -> Button:
-	var b := UiKit.button(text, cb, 22, color)
+	var b := UiKit.button(text, cb, UiKit.S, color)
 	b.custom_minimum_size = Vector2(0, 52)
 	body.add_child(b)
 	return b
@@ -108,37 +108,46 @@ func _main() -> void:
 	body.add_child(UiKit.spacer(0, 10))
 	_btn("Save and return to main menu", func() -> void: main_menu_requested.emit(), UiKit.BTN)
 	_btn("Save and quit", func() -> void: quit_requested.emit(), UiKit.BTN)
-	var hint := UiKit.Hint.new(22, UiKit.MUTED)
+	var hint := UiKit.Hint.new(UiKit.S, UiKit.MUTED)
 	hint.show_text("[%s] Resume   ·   The game saves itself every 20 seconds" % Settings.pause_key())
 	body.add_child(hint)
 
 func _howto() -> void:
 	title_lbl.text = "How to play"
 	var k := func(a: String) -> String: return Settings.key(a)
-	var text := """THE LOOP
-1. Rake: walk onto the mudflat, aim at an oyster and press %s. Hold to keep raking.
-2. Shuck: stand at a SHUCK shack's bench and press %s on the gold band for a PERFECT.
-3. Sell: walk onto a SELL dock. Your meat, and anything in the crew's Meat Crate, turns into cash.
-
-THE SHARK
-Sell 40 hand-shucked meat for a tip worth half tonight's payment. Every five PERFECT hits give the whole crew +50%% speed for 30 seconds.
-The shark takes the higher of the daily minimum or 12%% of your best sales day. Weddings add 35%%. Once covered, hold %s to finish early. Come up short and the run ends; pets, pearls and shells survive.
-Want to risk the take? Sit with Old Gus at HQ and pick a game off his table.
-
-DAWN
-The clock waits while you shop. Walk up to the stalls at HQ and look at what's on the counters: tools at Tackle & Tools, crew and robots at the Hiring Hall, clams at the Hatchery, the Golden Shell at the Pearl Merchant. Press %s to buy (%s trains crew). Buy gates at the gate itself. Hold %s to start the day, or press %s for your IOU and crew placement.
-Map (%s): travel to any coast you've opened.
-
-MOVING
-Walk %s / %s / %s / %s   ·   Sprint %s   ·   Jump %s   ·   Use %s
-Hold %s for the ledger. Change bindings under Controls.""" % [
-		k.call("interact"), k.call("interact"), k.call("end_day"), k.call("interact"), k.call("use"), k.call("end_day"), k.call("ledger"), k.call("menu_map"),
-		k.call("move_forward"), k.call("move_left"), k.call("move_back"), k.call("move_right"), k.call("sprint"), k.call("jump"), k.call("use"), k.call("ledger")]
-	var l := UiKit.note(text, 24, UiKit.CREAM)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(700, 0)
-	body.add_child(l)
+	var share := str(int(round(Catalog.SHARK_SHARE * 100.0)))
+	_howto_section("The loop", """1. Rake: walk onto the mudflat, aim at an oyster and press %s. Hold to keep raking.
+2. Shuck: at a SHUCK bench press %s on the gold band for a PERFECT.
+3. Sell: step on a SELL dock. Your meat plus crew crates turn to cash.""" % [k.call("interact"), k.call("interact")], true)
+	_howto_section("The shark", """Sell 40 hand-shucked meat for a tip worth half tonight's payment. Five PERFECTs in a row boost crew speed by 50%% for 30 seconds.
+The shark takes the daily minimum or %s%% of your best sales day, whichever is higher. Weddings add 35%%. Once covered, hold %s to finish early. Miss a payment and the run ends.
+Even on a losing day, sales and kitchen orders earn scrip. Paying the shark and opening more beaches earn extra. Old Gus only takes bets in cash.""" % [share, k.call("end_day")], false)
+	_howto_section("Before a run", """Pick a free charter for this run. At the stalls, point and press %s to spend scrip on tools, training, robotics and Golden Shells. Train future hires at the Hiring Hall figurines. Hatch pets with pearls. These upgrades stay with your save.
+Press %s to step up or back. Hold %s to launch, or press %s for the clipboard.""" % [k.call("interact"), k.call("use"), k.call("end_day"), k.call("ledger")], false)
+	_howto_section("During a run", """At dawn, spend cash on hires (hold %s for several), gates, pizza, repairs or the loan. Crew placement is free. Retire at dawn to return to the Boathouse early. Cash, crew and gates reset each run.
+Hold %s to start the day, or press %s for the clipboard.
+Map (%s): travel to open coasts.""" % [k.call("interact"), k.call("end_day"), k.call("ledger"), k.call("menu_map")], false)
+	_howto_section("Moving", """Walk %s / %s / %s / %s   ·   Sprint %s   ·   Jump %s   ·   Use %s
+Hold %s for the ledger (run, scrip, charter, debt).""" % [k.call("move_forward"), k.call("move_left"), k.call("move_back"), k.call("move_right"), k.call("sprint"), k.call("jump"), k.call("use"), k.call("ledger")], false)
 	_btn("Back", func() -> void: show_page("main"))
+
+## Collapsible help block: header names the topic, one click reveals the details.
+func _howto_section(title: String, text: String, open: bool) -> void:
+	var state := {"open": open}
+	var head := UiKit.button("", func() -> void: pass, UiKit.S, UiKit.BLUE)
+	head.custom_minimum_size = Vector2(0, 48)
+	body.add_child(head)
+	var detail := UiKit.label(text, UiKit.S, UiKit.CREAM)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.custom_minimum_size = Vector2(700, 0)
+	body.add_child(detail)
+	var paint := func() -> void:
+		head.text = ("▾  " if state.open else "▸  ") + title
+		detail.visible = state.open
+	head.pressed.connect(func() -> void:
+		state.open = not state.open
+		paint.call())
+	paint.call()
 func _controls() -> void:
 	title_lbl.text = "Controls"
 	var pads := Input.get_connected_joypads()
@@ -146,14 +155,14 @@ func _controls() -> void:
 		device_view = "pad" if Settings.pad_active else "kb"
 	var top := UiKit.hbox(12)
 	body.add_child(top)
-	var dl := UiKit.note("Showing", 26, UiKit.SAND)
+	var dl := UiKit.label("Showing", UiKit.S, UiKit.SAND)
 	dl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(dl)
 	var pick := OptionButton.new()
 	pick.focus_mode = Control.FOCUS_NONE
 	UiKit.paint(pick, UiKit.BTN)
-	pick.add_theme_font_override("font", UiKit.sign_font())
-	pick.add_theme_font_size_override("font_size", 20)
+	pick.add_theme_font_override("font", UiKit.bold())
+	pick.add_theme_font_size_override("font_size", UiKit.S)
 	pick.custom_minimum_size = Vector2(380, 44)
 	pick.add_item("Keyboard & mouse", 0)
 	if pads.is_empty():
@@ -171,52 +180,76 @@ func _controls() -> void:
 		show_page.call_deferred("controls"))
 	top.add_child(pick)
 	var pad := device_view == "pad"
-	var help := UiKit.note("Pick a binding, then press a button, trigger or stick direction. Start cancels." if pad else "Pick a binding, then press a key or mouse button. Esc cancels.", 24, UiKit.MUTED)
+	var help := UiKit.label("Pick a binding, then press a button, trigger or stick direction. Start cancels." if pad else "Pick a binding, then press a key or mouse button. Esc cancels.", UiKit.S, UiKit.MUTED)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size.x = 640
 	body.add_child(help)
-	for a in Settings.ACTIONS:
-		var id := str(a.id)
-		var codes: Array = (Settings.bindings.get(id, []) as Array).filter(func(c: Variant) -> bool: return Settings.is_pad(c) == pad)
-		var row := UiKit.hbox(12)
-		var name := UiKit.label(str(a.label), 18)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name)
-		var label := " / ".join(codes.map(func(c: Variant) -> String: return Settings.code_name(str(c)))) if not codes.is_empty() else "unbound"
-		var b := UiKit.button(label, func() -> void: pass, 18, UiKit.BLUE)
-		b.custom_minimum_size = Vector2(240, 44)
-		if pad and not codes.is_empty():
-			b.icon = load(Settings.glyph_of(str(codes[0])))
-			b.add_theme_constant_override("icon_max_width", 32)
-		b.pressed.connect(func() -> void:
-			waiting_for = id
-			wait_btn = b
-			b.icon = null
-			b.text = "press a button..." if pad else "press a key...")
-		row.add_child(b)
-		body.add_child(row)
+	# Most-used groups stay open; menus/day waits one click away.
+	var groups: Array = [
+		["Moving", ["move_forward", "move_back", "move_left", "move_right", "sprint", "jump"], true],
+		["Work", ["interact", "use"], true],
+		["Menus & day", ["menu_map", "ledger", "end_day"], false],
+	]
+	for g in groups:
+		var gtitle := str(g[0])
+		var gids: Array = g[1]
+		var gstate := {"open": bool(g[2])}
+		var ghead := UiKit.button("", func() -> void: pass, UiKit.S, UiKit.BTN)
+		ghead.custom_minimum_size = Vector2(0, 40)
+		body.add_child(ghead)
+		var gbox := UiKit.vbox(8)
+		body.add_child(gbox)
+		var gpaint := func() -> void:
+			ghead.text = ("▾  " if gstate.open else "▸  ") + gtitle
+			gbox.visible = gstate.open
+		ghead.pressed.connect(func() -> void:
+			gstate.open = not gstate.open
+			gpaint.call())
+		for a in Settings.ACTIONS:
+			var id := str(a.id)
+			if not gids.has(id):
+				continue
+			var codes: Array = (Settings.bindings.get(id, []) as Array).filter(func(c: Variant) -> bool: return Settings.is_pad(c) == pad)
+			var row := UiKit.hbox(12)
+			var name := UiKit.label(str(a.label), UiKit.S)
+			name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(name)
+			var label := " / ".join(codes.map(func(c: Variant) -> String: return Settings.code_name(str(c)))) if not codes.is_empty() else "unbound"
+			var b := UiKit.button(label, func() -> void: pass, UiKit.S, UiKit.BLUE)
+			b.custom_minimum_size = Vector2(240, 44)
+			if pad and not codes.is_empty():
+				b.icon = load(Settings.glyph_of(str(codes[0])))
+				b.add_theme_constant_override("icon_max_width", 32)
+			b.pressed.connect(func() -> void:
+				waiting_for = id
+				wait_btn = b
+				b.icon = null
+				b.text = "press a button..." if pad else "press a key...")
+			row.add_child(b)
+			gbox.add_child(row)
+		gpaint.call()
 	var fixed := UiKit.hbox(10)
 	body.add_child(fixed)
 	if pad:
 		for f in [["rs", "Look around"], ["options" if Settings.pad_family == "ps" else "start", "Pause"], ["ls", "Menus: stick moves the pointer"]]:
 			fixed.add_child(UiKit.glyph_icon("res://art/pad/%s/%s.svg" % [Settings.pad_family, f[0]], 32))
-			fixed.add_child(UiKit.note(str(f[1]), 23, UiKit.MUTED))
+			fixed.add_child(UiKit.label(str(f[1]), UiKit.S, UiKit.MUTED))
 		var ab := UiKit.hbox(10)
 		body.add_child(ab)
 		for f in [[0, "Click"], [1, "Back"]]:
 			ab.add_child(UiKit.glyph_icon(Settings.glyph_of("j:%d" % f[0]), 32))
-			ab.add_child(UiKit.note(str(f[1]) + " in menus", 23, UiKit.MUTED))
+			ab.add_child(UiKit.label(str(f[1]) + " in menus", UiKit.S, UiKit.MUTED))
 	else:
 		fixed.add_child(UiKit.name_icon("Esc", 32))
-		fixed.add_child(UiKit.note("Pause (fixed)", 23, UiKit.MUTED))
+		fixed.add_child(UiKit.label("Pause (fixed)", UiKit.S, UiKit.MUTED))
 	var h := UiKit.hbox(8)
 	body.add_child(h)
 	var reset := UiKit.button("Reset to defaults", func() -> void:
 		Settings.reset_bindings()
-		show_page("controls"), 18, UiKit.RED)
+		show_page("controls"), UiKit.S, UiKit.RED)
 	reset.custom_minimum_size = Vector2(0, 44)
 	h.add_child(reset)
-	var back := UiKit.button("Back", func() -> void: show_page("main"), 18)
+	var back := UiKit.button("Back", func() -> void: show_page("main"), UiKit.S)
 	back.custom_minimum_size = Vector2(160, 44)
 	h.add_child(back)
 func _settings() -> void:

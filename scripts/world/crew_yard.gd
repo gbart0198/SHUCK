@@ -39,7 +39,6 @@ func setup(p_refs: Dictionary) -> void:
 
 func _ready() -> void:
 	Game.changed.connect(_sync)
-	Game.reshelled.connect(_sync)
 	_sync()
 
 func _sync() -> void:

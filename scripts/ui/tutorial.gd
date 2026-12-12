@@ -42,7 +42,7 @@ func _show() -> void:
 		2: hint = "[%s] Hold to rake the nearest oyster" % Settings.key("interact")
 		3: hint = "Take your oysters to the shuck bench"
 		4: hint = "Step onto the sell dock"
-		5: hint = "[%s] Hold to check your ledger" % Settings.key("ledger")
+		5: hint = "[%s] Hold to check your ledger: run, scrip, charter, debt" % Settings.key("ledger")
 
 func _process(dt: float) -> void:
 	if not active or not avatar.input_enabled or Game.empire.phase != "work" or not is_visible_in_tree():

@@ -27,12 +27,6 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	_build()
 	Game.zone_unlocked.connect(_open_gate)
-	Game.reshelled.connect(func() -> void:
-		# A Re-Shell rebuilds the world from scratch: gates come back, crew go home.
-		_close_dawn()
-		await get_tree().process_frame
-		await _rebuild()
-		open_prep())
 	Game.day_started.connect(_on_day_started)
 	Game.day_ended.connect(show_report)
 	Game.day_ending.connect(_forfeit_at_nightfall)
@@ -54,10 +48,17 @@ func _ready() -> void:
 		var code: int = await runner.run(self)
 		get_tree().quit(code)
 		return
-	if "--demo" in args:
-		_demo_state()
+	if "--boathouse" in args:
+		Game.empire.runs = 3
+		Game.empire.best_day = 14
+		Game.empire.scrip = 128
+		Game.empire.pearls = 17
+		Game.empire.upgrades = {"rake": 3, "knife": 4, "bucket": 3, "quality": 2}
+		Game.empire.training = {"deckhand": 1, "shucker": 1}
+	elif "--demo" in args:
+		_demo_state("--late" in args)
 	# dev sessions skip dawn unless asked (--dawn); a real session opens on the dawn menu
-	if "--dawn" in args or Game.save_enabled:
+	if "--dawn" in args or "--boathouse" in args or Game.save_enabled:
 		_enter_phase()
 		if "--walk" in args:
 			await get_tree().process_frame
@@ -69,10 +70,29 @@ func _ready() -> void:
 							avatar.step_up(s as Station)
 	else:
 		Game.start_day()
-	if "--report" in args:
-		show_report({"day": Game.empire.day, "hand": 1840.0, "crew": 12650.0, "stolen": 900.0, "earned": 14490.0, "bank_before": 52000.0,
-			"due": Catalog.debt(Game.empire.day), "paid": true, "bank_after": 52000.0 - Catalog.debt(Game.empire.day), "loan_left": Game.empire.loan_left,
-			"next_due": Catalog.debt(Game.empire.day + 1), "over": "--knees" in args, "won": false})
+	if "--report" in args and "--demo" in args and "--late" in args:
+		# Exercise the full receipt, including optional rows, with late-game values.
+		var e := Game.empire
+		if e.phase == "prep":
+			Game.start_day()
+		e.day_hand = 1.34e9
+		e.day_crew = 8.64e10
+		e.day_gamble = -1.25e9
+		e.day_stolen = 1.8e8
+		e.hand_delivered = Catalog.ORDER_SIZE
+		if "--knees" in args:
+			e.cash = floorf(e.debt_due() * 0.8)
+		if "--payoff" in args:
+			e.loan_left = e.debt_due()
+		show_report(e.end_day())
+	elif "--report" in args:
+		var lost := "--knees" in args
+		var due := Catalog.debt(Game.empire.day)
+		var bank := floorf(due * 0.8) if lost else 52000.0
+		show_report({"day": Game.empire.day, "hand": 1840.0, "crew": 12650.0, "stolen": 900.0, "earned": 14490.0, "bank_before": bank,
+			"due": due, "paid": not lost, "bank_after": maxf(0.0, bank - due), "loan_left": Game.empire.loan_left,
+			"next_due": Catalog.debt(Game.empire.day + 1), "over": lost, "won": false,
+			"scrip_gain": 5 if lost else 8, "scrip": 128, "run_scrip": 74, "scrip_detail": {"Sales": 3, "Kitchen": 2} if lost else {"Sales": 3, "Kitchen": 2, "Paid": 3}})
 	for a in args:
 		if a.begins_with("--gamble="):
 			# dev: sit at Old Gus's table and play one round of dice or war
@@ -191,7 +211,7 @@ func _process(dt: float) -> void:
 	if avatar != null and is_instance_valid(avatar) and not get_tree().paused:
 		WorldBuilder.blend_atmosphere(refs, avatar.global_position.x, dt, _night())
 	_clock_ticks()
-	if title == null and Game.empire.phase == "prep" and dawn == null and pause_menu == null and report == null and avatar.input_enabled and Input.is_action_just_pressed("ledger"):
+	if title == null and Game.empire.phase == "prep" and dawn == null and pause_menu == null and report == null and avatar.input_enabled and not avatar.seated and Input.is_action_just_pressed("ledger"):
 		open_prep()
 	if gamble != null and is_instance_valid(gamble):
 		(refs.gamble as GambleTable).set_stake(gamble.bet, gamble.game.busy, _table_note())
@@ -286,7 +306,7 @@ func close_gamble() -> void:
 	if hud != null and is_instance_valid(hud):
 		hud.minimal(false)
 
-## Dawn: the shop screen (DawnScreen) covers everything, the HUD hides, until you START the day.
+## Dawn: the clipboard takes focus until you walk the stalls or start work.
 func open_prep() -> void:
 	if Game.empire.phase != "prep" or title != null:
 		return
@@ -329,13 +349,18 @@ func _close_dawn() -> void:
 
 func _on_day_started() -> void:
 	avatar.step_back()
+	# Launch from the clipboard facing the flats, not the shop wall.
+	if Game.empire.day == 1 and dawn != null:
+		avatar.global_position = WorldBuilder.zone_spawn(0)
+		avatar.velocity = Vector3.ZERO
+		avatar.look_at_dir(-0.14, -0.19)
 	close_menu(true)
 	_close_dawn()
 	avatar.hands.layer.visible = true
 	if pause_menu == null and report == null:
 		avatar.set_input(true)
 
-## Nightfall: the tally screen over everything. Continue → dawn (or a fresh run).
+## Nightfall: the outcome replaces the HUD. Continue → dawn (or a fresh run).
 func show_report(rep: Dictionary) -> void:
 	avatar.step_back()
 	_close_dawn()
@@ -365,6 +390,7 @@ func show_report(rep: Dictionary) -> void:
 			open_prep())
 
 func _on_run_reset() -> void:
+	_dawn_day = -1
 	await _rebuild()
 	open_prep()
 
@@ -443,6 +469,8 @@ func open_menu(tab: String) -> void:
 	menu = MenuUI.new()
 	menu.tab = tab
 	ui.add_child(menu)
+	hud.hide()
+	avatar.hands.layer.visible = false
 	avatar.set_input(false)
 	menu.closed.connect(func() -> void: close_menu())
 	menu.start_day.connect(func() -> void: Game.start_day())
@@ -452,6 +480,9 @@ func open_menu(tab: String) -> void:
 func close_menu(force := false) -> void:
 	if menu != null and is_instance_valid(menu):
 		menu.queue_free()
+		if not force:
+			hud.show()
+			avatar.hands.layer.visible = not avatar.seated
 	menu = null
 	if avatar != null and is_instance_valid(avatar) and pause_menu == null and report == null and dawn == null and gamble == null:
 		avatar.set_input(true)
@@ -476,6 +507,11 @@ func _open_pause_now() -> void:
 	add_child(pause_layer)
 	pause_menu = PauseMenu.new()
 	pause_layer.add_child(pause_menu)
+	# Don't stack the pause menu on top of another sheet or the work HUD.
+	ui.visible = false
+	if dawn_layer != null:
+		dawn_layer.visible = false
+	avatar.hands.layer.visible = false
 	get_tree().paused = true
 	avatar.set_input(false)
 	pause_menu.resumed.connect(close_pause)
@@ -498,6 +534,10 @@ func close_pause() -> void:
 		pause_layer.queue_free()
 	pause_layer = null
 	pause_menu = null
+	ui.visible = title == null
+	if dawn_layer != null:
+		dawn_layer.visible = true
+	avatar.hands.layer.visible = not avatar.seated and menu == null and dawn == null and report == null and title == null
 	get_tree().paused = false
 	if menu == null and report == null and dawn == null and gamble == null:
 		avatar.set_input(true)
@@ -528,7 +568,7 @@ func _enter_title() -> void:
 			title.show_page(a.split("=", true, 1)[1])
 
 ## --demo: a mid-game empire for screenshots.
-func _demo_state() -> void:
+func _demo_state(late := false) -> void:
 	var e := Game.empire
 	e.cash = 185000.0
 	e.stats["sold"] = 6800
@@ -548,7 +588,21 @@ func _demo_state() -> void:
 	e.bag = {"0": 5, "3": 4}
 	e.meat_count = 6
 	e.meat_value = 300.0
-	for i in [1, 2, 3]:
+	if late:
+		# Stress the last gate, hiring tags and debt displays without touching a save.
+		e.day = 43
+		e.best_day = 42
+		e.cash = 1.234e12
+		e.haul_floor = 9.876e10
+		e.loan_left = 8.765e11
+		e.zones_unlocked = 7
+		e.lab = true
+		e.factory = 5
+		e.crew = {"deckhand": 68, "shucker": 67, "coordinator": 6, "rakebot": 33, "shuckbot": 32, "selldrone": 34}
+		e.meat_value = 1.234e10
+		e.hazards.append({"id": "redtide", "zone": 5, "crew": "", "paid": false})
+		e.hazards.append({"id": "wedding", "zone": -1, "crew": "", "paid": false})
+	for i in range(1, e.zones_unlocked):
 		_remove_gate(i, false)
 	hud.tutorial.skip()
 	Game.changed.emit()

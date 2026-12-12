@@ -21,6 +21,6 @@ Pass `-Godot "C:\path\to\Godot_console.exe"` after the script path to override t
 
 ## Candidate evidence and remaining checks
 
-The seeded economy runs (1000–1005) reached all eight beaches and cleared the loan on days 38, 28, 37, 35, 40 and 34. This tests one strategy with varied timing and luck. It cannot establish how quickly a first-time player finds the bench, understands the payout or enjoys the late game.
+All six simulated saves (seeds 1000–1005) missed the day 15 payment on their first run, banking 151–157 scrip each. Using only earned upgrades, all reached Golden Atoll and cleared the $1T loan. Seed 1001 won on attempt three; the other five won on attempt four. In seed order, the winning runs lasted 10, 46, 12, 10, 24 and 15 days. These are bot results, not estimates of human play time.
 
 Before public release: have a new player complete day one without coaching, time their first hire, check the ledger and controls on a small display, and listen for seams at the music loop. Exercise menu Quit and window close, Continue mid-day, losing and winning, fullscreen focus changes and a Steam update over an existing save. Measure performance on proposed minimum hardware before listing requirements. The development GPU was an RTX 5080.

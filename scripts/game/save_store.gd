@@ -49,6 +49,10 @@ func list() -> Array[Dictionary]:
 			"zone": str(Catalog.zone(zi).name),
 			"shells": int(e.get("shells", 0)),
 			"day": int(e.get("day", 1)),
+			"runs": int(e.get("runs", 1)),
+			"phase": str(e.get("phase", "prep")),
+			"scrip": int(e.get("scrip", 0)),
+			"wins": int(e.get("wins", 0)),
 		})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.last_played) > float(b.last_played))
 	return out

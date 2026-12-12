@@ -6,28 +6,45 @@ class_name SettingsPage
 static func build(body: VBoxContainer) -> void:
 	_section(body, "AUDIO")
 	_slider(body, "Master volume", 0.0, 1.0, 0.05, Settings.volume, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("volume", x))
-	_slider(body, "Music", 0.0, 1.0, 0.05, Settings.music, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("music", x))
-	_slider(body, "Waves", 0.0, 1.0, 0.05, Settings.surf, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("surf", x))
-	_slider(body, "Sound effects", 0.0, 1.0, 0.05, Settings.effects, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("effects", x))
+	var abox := _more(body, "More audio")
+	_slider(abox, "Music", 0.0, 1.0, 0.05, Settings.music, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("music", x))
+	_slider(abox, "Waves", 0.0, 1.0, 0.05, Settings.surf, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("surf", x))
+	_slider(abox, "Sound effects", 0.0, 1.0, 0.05, Settings.effects, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("effects", x))
 	_section(body, "VIDEO")
 	_check(body, "Fullscreen", Settings.fullscreen, func(on: bool) -> void: Settings.set_option("fullscreen", on))
-	_check(body, "VSync", Settings.vsync, func(on: bool) -> void: Settings.set_option("vsync", on))
-	_slider(body, "Frame limit", 30, 240, 30, Settings.frame_limit, "%d", 1.0, func(x: float) -> void: Settings.set_option("frame_limit", int(x)))
-	_slider(body, "3D resolution", 0.6, 1.0, 0.05, Settings.render_scale, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("render_scale", x))
-	_check(body, "Smooth edges", Settings.antialiasing, func(on: bool) -> void: Settings.set_option("antialiasing", on))
 	_slider(body, "Field of view", 55.0, 110.0, 1.0, Settings.fov, "%d", 1.0, func(x: float) -> void: Settings.set_option("fov", x))
-	_check(body, "Bob, shake & zoom", Settings.head_bob, func(on: bool) -> void: Settings.set_option("head_bob", on))
+	var vbox := _more(body, "More video")
+	_check(vbox, "VSync", Settings.vsync, func(on: bool) -> void: Settings.set_option("vsync", on))
+	_slider(vbox, "Frame limit", 30, 240, 30, Settings.frame_limit, "%d", 1.0, func(x: float) -> void: Settings.set_option("frame_limit", int(x)))
+	_slider(vbox, "3D resolution", 0.6, 1.0, 0.05, Settings.render_scale, "%d%%", 100.0, func(x: float) -> void: Settings.set_option("render_scale", x))
+	_check(vbox, "Smooth edges", Settings.antialiasing, func(on: bool) -> void: Settings.set_option("antialiasing", on))
+	_check(vbox, "Bob, shake & zoom", Settings.head_bob, func(on: bool) -> void: Settings.set_option("head_bob", on))
 	_section(body, "MOUSE")
 	_slider(body, "Sensitivity", 0.1, 4.0, 0.05, Settings.sensitivity, "%.2f", 1.0, func(x: float) -> void: Settings.set_option("sensitivity", x))
 	_check(body, "Invert mouse Y", Settings.invert_y, func(on: bool) -> void: Settings.set_option("invert_y", on))
 
+## One-click disclosure for the less-touched rows. The box exists from the start
+## so every option still applies and saves the same way.
+static func _more(body: VBoxContainer, text: String) -> VBoxContainer:
+	var box := UiKit.vbox(8)
+	box.visible = false
+	var b := UiKit.button("Show " + text.to_lower() + " ▸", func() -> void: pass, UiKit.XS, UiKit.BTN)
+	b.custom_minimum_size = Vector2(220, 32)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	body.add_child(b)
+	body.add_child(box)
+	b.pressed.connect(func() -> void:
+		box.visible = not box.visible
+		b.text = ("Hide " + text.to_lower() + " ▾") if box.visible else ("Show " + text.to_lower() + " ▸"))
+	return box
+
 static func _section(body: VBoxContainer, text: String) -> void:
 	body.add_child(UiKit.spacer(0, 4))
-	body.add_child(UiKit.tag(text, UiKit.SAND, 16))
+	body.add_child(UiKit.tag(text, UiKit.SAND))
 
 static func _slider(body: VBoxContainer, label_text: String, min_v: float, max_v: float, step_v: float, value: float, fmt: String, show_mult: float, on_change: Callable) -> void:
 	var row := UiKit.hbox(12)
-	var l := UiKit.label(label_text, 18)
+	var l := UiKit.label(label_text, UiKit.S)
 	l.custom_minimum_size = Vector2(220, 0)
 	row.add_child(l)
 	var s := HSlider.new()
@@ -39,7 +56,7 @@ static func _slider(body: VBoxContainer, label_text: String, min_v: float, max_v
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.custom_minimum_size = Vector2(300, 28)
 	row.add_child(s)
-	var v := UiKit.label(_fmt(fmt, value * show_mult), 16, UiKit.MUTED)
+	var v := UiKit.label(_fmt(fmt, value * show_mult), UiKit.XS, UiKit.MUTED)
 	v.custom_minimum_size = Vector2(70, 0)
 	row.add_child(v)
 	s.value_changed.connect(func(x: float) -> void:
@@ -53,7 +70,7 @@ static func _fmt(fmt: String, x: float) -> String:
 static func _check(body: VBoxContainer, label_text: String, value: bool, on_change: Callable) -> void:
 	# an On / Off pill (the stock checkbox is invisible on dark panels when unticked)
 	var row := UiKit.hbox(12)
-	var l := UiKit.label(label_text, 18)
+	var l := UiKit.label(label_text, UiKit.S)
 	l.custom_minimum_size = Vector2(220, 0)
 	row.add_child(l)
 	var b := Button.new()
@@ -61,7 +78,8 @@ static func _check(body: VBoxContainer, label_text: String, value: bool, on_chan
 	b.button_pressed = value
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(96, 34)
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_override("font", UiKit.bold())
+	b.add_theme_font_size_override("font_size", UiKit.XS)
 	var paint := func(on: bool) -> void:
 		b.text = "On" if on else "Off"
 		UiKit.paint(b, UiKit.GREEN if on else UiKit.BORDER)
