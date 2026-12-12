@@ -6,12 +6,14 @@ class_name Gamble
 const GAMES := [
 	["dice", "SHOOT DICE"],
 	["war", "WAR"],
+	["blackjack", "BLACKJACK"],
 ]
 
 static func make(id: String) -> GambleGame:
 	match id:
 		"dice": return CrapsGame.new()
 		"war": return WarGame.new()
+		"blackjack": return BlackjackGame.new()
 	return null
 
 const NAME := "Old Gus"
@@ -22,6 +24,7 @@ const QUIPS := {
 	"player_won": ["Hmph. Beginner's tide.", "The sea giveth. Don't get used to it.", "Lucky. Luck runs out, kid.", "...Fine. Take it."],
 	"player_lost": ["Heh. Thanks for the beer money.", "The house always wins. I'm the house.", "Another one for my retirement boat.", "Tough luck. Not for me, though."],
 	"point": ["Go on then. Roll.", "Seven's coming. I can feel it in my knee.", "Sweat a little. It's good for you."],
+	"bj_turn": ["Hit or stand. I haven't got all night.", "Feeling brave?", "Careful. Twenty-two is a long way down."],
 	"tie": ["A tie. You got the guts to double it?", "Well well. War, or run home?"],
 	"leave": ["Off you go.", "Back to your clams.", "Bring more next time."],
 }
@@ -29,4 +32,4 @@ const QUIPS := {
 static func quip(kind: String, rng: RandomNumberGenerator = null) -> String:
 	var list: Array = QUIPS.get(kind, [""])
 	var i := randi() % list.size() if rng == null else rng.randi() % list.size()
-	return "\"%s\"" % list[i]
+	return "“%s”" % list[i]

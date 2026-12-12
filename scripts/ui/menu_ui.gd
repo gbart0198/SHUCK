@@ -7,8 +7,7 @@ signal closed
 signal teleport(zone_i: int)
 signal start_day
 
-const TABS := [["shark", "SHARK", UiKit.RED], ["shop", "SHOP", UiKit.BLUE], ["crew", "CREW", UiKit.ORANGE], ["beaches", "BEACHES", UiKit.BLUE],
-	["pets", "PETS", UiKit.PINK], ["reshell", "RE-SHELL", Color(0.85, 0.65, 0.1)], ["map", "MAP", UiKit.GREEN]]
+const TABS := [["map", "Map", UiKit.GREEN]]
 
 var tab := "shop"
 var list: VBoxContainer
@@ -47,16 +46,16 @@ func _ready() -> void:
 	v.add_child(top)
 	for t in TABS:
 		var id: String = t[0]
-		var b := UiKit.button(t[1], func() -> void: show_tab(id), 17, t[2])
+		var b := UiKit.button(str(t[1]), func() -> void: show_tab(id), 17, t[2])
 		b.custom_minimum_size = Vector2(112, 50)
 		top.add_child(b)
 		tab_buttons[id] = [b, t[2]]
 	top.add_child(UiKit.spacer())
 	# at dawn the window only closes by starting the day
-	start_b = UiKit.button("START DAY", func() -> void: start_day.emit(), 20, UiKit.GREEN)
+	start_b = UiKit.button("Start day", func() -> void: start_day.emit(), 20, UiKit.GREEN)
 	start_b.custom_minimum_size = Vector2(170, 50)
 	top.add_child(start_b)
-	close_b = UiKit.button("X", close, 24, UiKit.RED)
+	close_b = UiKit.button("Close", close, 17, UiKit.RED)
 	close_b.custom_minimum_size = Vector2(54, 50)
 	top.add_child(close_b)
 	var head := UiKit.hbox(12)
@@ -64,9 +63,9 @@ func _ready() -> void:
 	var hv := UiKit.vbox(0)
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(hv)
-	header = UiKit.title("", 38)
+	header = UiKit.title("", 44, UiKit.CREAM)
 	hv.add_child(header)
-	sub = UiKit.label("", 16, UiKit.MUTED)
+	sub = UiKit.note("", 26, UiKit.SAND)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hv.add_child(sub)
 	var chips := UiKit.vbox(6)
@@ -78,9 +77,9 @@ func _ready() -> void:
 	pearl_chip = UiKit.chip("", UiKit.CREAM, 16)
 	pearl_chip.size_flags_horizontal = Control.SIZE_SHRINK_END
 	chips.add_child(pearl_chip)
-	shut_lbl = UiKit.tag("SHOPS ARE SHUT WHILE YOU WORK  ·  EVERYTHING HERE OPENS AT DAWN", UiKit.RED, 15)
+	shut_lbl = UiKit.note("Look all you like. We sell at dawn.", 26, UiKit.RED)
 	v.add_child(shut_lbl)
-	v.add_child(UiKit.wave(UiKit.BORDER, 12))
+	v.add_child(UiKit.rule())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -132,7 +131,7 @@ func _refresh() -> void:
 	start_b.visible = Game.empire.phase == "prep"
 	close_b.visible = not start_b.visible
 	if start_b.visible:
-		start_b.text = "START DAY %d" % Game.empire.day
+		start_b.text = "Start day %d" % Game.empire.day
 	shut_lbl.visible = not open
 	if not open:
 		for b in spend_buttons:
@@ -143,11 +142,7 @@ func show_tab(id: String) -> void:
 	tab = id
 	for k in tab_buttons.keys():
 		var tb: Button = tab_buttons[k][0]
-		if k == id:
-			UiKit.paint(tb, UiKit.GOLD)
-			tb.add_theme_color_override("font_color", UiKit.GOLD)
-		else:
-			UiKit.paint(tb, tab_buttons[k][1])
+		UiKit.tab_style(tb, k == id)
 	sub.text = ""
 	refreshers.clear()
 	spend_buttons.clear()
@@ -166,31 +161,28 @@ func show_tab(id: String) -> void:
 # ------------------------------------------------------------------ row helper
 func _row(title: String, color: Color) -> Dictionary:
 	var p := PanelContainer.new()
-	var ps := UiKit.style(UiKit.PANEL_LIGHT, UiKit.BORDER.darkened(0.25), 10, 1)
-	ps.border_width_left = 6
-	ps.border_color = UiKit.BORDER.darkened(0.25)
+	var ps := UiKit.style(Color.TRANSPARENT, Color(UiKit.CREAM, 0.18), 0, 0)
+	ps.border_width_bottom = 1
+	ps.content_margin_left = 4
 	p.add_theme_stylebox_override("panel", ps)
 	list.add_child(p)
 	var h := UiKit.hbox(14)
 	p.add_child(h)
-	var swatch := Panel.new()
-	var ss := UiKit.style(color.darkened(0.15), color.lightened(0.15), 5, 1)
-	swatch.add_theme_stylebox_override("panel", ss)
-	swatch.custom_minimum_size = Vector2(10, 0)
-	h.add_child(swatch)
 	var v := UiKit.vbox(2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(v)
-	var t := UiKit.title(title, 24, UiKit.CREAM)
+	var t := UiKit.title(title, 26, UiKit.CREAM)
 	v.add_child(t)
-	var d := UiKit.label("", 16, UiKit.MUTED)
+	var d := UiKit.note("", 24, UiKit.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(d)
 	return {"panel": p, "h": h, "v": v, "title": t, "desc": d}
 
 func _buy_button(row: Dictionary, cb: Callable) -> Button:
-	var b := UiKit.button("", cb, 22, UiKit.GREEN)
+	var b := UiKit.button("", cb, 24, UiKit.GREEN)
+	b.add_theme_color_override("font_color", UiKit.GOLD)
+	b.add_theme_color_override("font_hover_color", UiKit.GOLD)
 	spend_buttons.append(b)
 	b.custom_minimum_size = Vector2(220, 60)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -198,14 +190,14 @@ func _buy_button(row: Dictionary, cb: Callable) -> Button:
 	return b
 
 func _section(text: String) -> void:
-	var l := UiKit.tag(text, UiKit.SAND, 15)
+	var l := UiKit.tag(text, UiKit.SAND, 14)
 	list.add_child(UiKit.spacer(0, 4))
 	list.add_child(l)
 
 # ------------------------------------------------------------------ tabs
 func _shop() -> void:
-	header.text = "TACKLE & TOOLS"
-	sub.text = "Gear for your own two hands. The Warehouse also sets how much the crew Dock Bin and Meat Crate hold."
+	header.text = "Tackle & tools"
+	sub.text = "Upgrade your tools or expand storage at every beach."
 	for u in Catalog.UPGRADES:
 		var id := str(u.id)
 		var row := _row(str(u.name), UiKit.BLUE)
@@ -215,7 +207,7 @@ func _shop() -> void:
 			row.title.text = "%s  Lv %d" % [u.name, e.level(id)]
 			row.desc.text = "%s  ·  %s" % [u.desc, _upgrade_effect(id)]
 			if e.upgrade_maxed(id):
-				b.text = "MAXED"
+				b.text = "Maxed"
 				b.disabled = true
 			else:
 				var c := e.upgrade_cost(id)
@@ -237,8 +229,8 @@ func _upgrade_effect(id: String) -> String:
 	return ""
 
 func _crew() -> void:
-	header.text = "CREW & ROBOTS"
-	sub.text = "Every beach has its own crew outpost with room for a few of each worker and one Coordinator to run it. New hires go to the best beach with room; place them yourself in BEACHES. When every slot is taken, open another gate. HIRE adds workers, TRAIN makes every one of them faster."
+	header.text = "Hiring hall"
+	sub.text = "Hire for extra hands or train your whole team. Place workers on the Beaches tab at dawn."
 	_section("THE CREW")
 	for c in Catalog.CREW:
 		if bool(c.robot):
@@ -250,7 +242,7 @@ func _crew() -> void:
 	refreshers.append(func() -> void:
 		var e := Game.empire
 		lab_row.desc.text = "Unlocks RakeBots, ShuckBots and Sell Drones"
-		lab_b.text = "BUILT" if e.lab else Num.cash(Catalog.ROBOTICS_LAB_COST)
+		lab_b.text = "Built" if e.lab else Num.cash(Catalog.ROBOTICS_LAB_COST)
 		lab_b.disabled = e.lab or e.cash < Catalog.ROBOTICS_LAB_COST)
 	for c in Catalog.CREW:
 		if bool(c.robot):
@@ -261,7 +253,7 @@ func _crew() -> void:
 		var e := Game.empire
 		fac_row.title.text = "Mega-Factory  Lv %d" % e.factory
 		fac_row.desc.text = "Doubles every robot's output (now x%s)" % Num.short(e.robot_mult())
-		fac_b.text = "NEEDS LAB" if not e.lab else Num.cash(e.factory_cost())
+		fac_b.text = "Needs lab" if not e.lab else Num.cash(e.factory_cost())
 		fac_b.disabled = not e.lab or e.cash < e.factory_cost())
 
 const ROLE_VERB := {"catch": "oysters/s", "shuck": "shucked/s", "sell": "sold/s"}
@@ -294,30 +286,30 @@ func _crew_row(c: Dictionary) -> void:
 		row.desc.text = "%s\n%s %s each  ·  %s Lv %d (x%s speed)  ·  team %s\n%s" % [c.desc, Num.short(unit), ROLE_VERB.get(str(c.role), "/s"), word, lv, Num.short(e.train_mult(id)), Num.rate(unit * float(e.owned(id))), _where(e, id)]
 		speed.set_value(float(lv) / float(Catalog.TRAIN_MAX))
 		if robot and not e.lab:
-			hire_b.text = "NEEDS LAB"
+			hire_b.text = "Needs lab"
 			hire_b.disabled = true
 		elif e.free_slots(id) <= 0:
-			hire_b.text = "BEACHES FULL"
+			hire_b.text = "Beaches full"
 			hire_b.disabled = true
 		else:
 			var cost := e.hire_cost(id)
-			hire_b.text = "HIRE  %s" % Num.cash(cost)
+			hire_b.text = "Hire   %s" % Num.cash(cost)
 			hire_b.disabled = e.cash < cost
 		if e.train_maxed(id):
 			train_b.text = "%s MAXED" % word.to_upper()
 			train_b.disabled = true
 		elif e.owned(id) <= 0:
-			train_b.text = "%s  (hire one first)" % ("UPGRADE" if robot else "TRAIN")
+			train_b.text = "%s  (hire one first)" % ("Upgrade" if robot else "Train")
 			train_b.disabled = true
 		else:
 			var tc := e.train_cost(id)
-			train_b.text = "%s +25%%  %s" % ["UPGRADE" if robot else "TRAIN", Num.cash(tc)]
+			train_b.text = "%s +25%%  %s" % ["Upgrade" if robot else "Train", Num.cash(tc)]
 			train_b.disabled = e.cash < tc)
 
 func _pets() -> void:
 	var e := Game.empire
 	pet_count = e.pets.size()
-	header.text = "PET CLAMS"
+	header.text = "Clam hatchery"
 	sub.text = "Spend pearls (found while shucking) to crack Mystery Clams. Pets multiply ALL cash. Up to %d follow you; fuse 3 of the same pet into the next rarity." % Catalog.PET_SLOTS
 	var pl := UiKit.title("", 24, UiKit.CREAM)
 	list.add_child(pl)
@@ -336,7 +328,7 @@ func _pets() -> void:
 			b.disabled = Game.empire.pearls < int(c.cost))
 	var tools := UiKit.hbox(10)
 	list.add_child(tools)
-	tools.add_child(UiKit.button("EQUIP BEST", func() -> void: Game.equip_best(), 20, UiKit.GREEN))
+	tools.add_child(UiKit.button("Equip best", func() -> void: Game.equip_best(), 20, UiKit.GREEN))
 	# odds
 	var odds := UiKit.label(_odds_text(), 16, UiKit.MUTED)
 	odds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -374,7 +366,7 @@ func _pets() -> void:
 	for pid in counts.keys():
 		if int(counts[pid]) >= 3 and int(Catalog.pet(str(pid)).rarity) < Catalog.RARITIES.size() - 1:
 			var fid := str(pid)
-			fuse_row.add_child(UiKit.button("FUSE 3x %s" % Catalog.pet(fid).name, func() -> void: Game.fuse(fid), 18, UiKit.PURPLE))
+			fuse_row.add_child(UiKit.button("Fuse three %s" % Catalog.pet(fid).name, func() -> void: Game.fuse(fid), 18, UiKit.PURPLE))
 
 func _odds_text() -> String:
 	var lines: Array[String] = []
@@ -391,7 +383,7 @@ func _odds_text() -> String:
 	return "\n".join(lines)
 
 func _reshell() -> void:
-	header.text = "THE PEARL MERCHANT"
+	header.text = "Pearl merchant"
 	sub.text = "Sell the whole operation for a Golden Shell. The cost grows x6 each time."
 	var lose := UiKit.label("You LOSE:  cash, upgrades, crew + training, robots, zones.", 19, UiKit.CREAM)
 	list.add_child(lose)
@@ -410,13 +402,13 @@ func _reshell() -> void:
 		row.title.text = "Golden Shells: %d  (x%s cash)" % [e.shells, Num.short(e.shell_mult())]
 		row.desc.text = "Earned this run: %s / %s" % [Num.cash(e.lifetime), Num.cash(e.reshell_cost())]
 		prog.set_value(e.lifetime / maxf(1.0, e.reshell_cost()))
-		b.text = "RE-SHELL!" if e.can_reshell() else "NOT YET"
+		b.text = "Re-Shell" if e.can_reshell() else "Not yet"
 		UiKit.paint(b, UiKit.GOLD if e.can_reshell() else UiKit.MUTED)
 		b.disabled = not e.can_reshell())
 
 func _map() -> void:
-	header.text = "THE COAST"
-	sub.text = "Eight stretches of shoreline, each behind a rope gate. Gates only open at dawn. GO takes you there (at dawn: that's where you start the day)."
+	header.text = "Along the coast"
+	sub.text = "Travel to any open beach. Unlock the next gate at dawn."
 	for i in Catalog.ZONES.size():
 		var z := Catalog.zone(i)
 		var zi := i
@@ -437,11 +429,11 @@ func _map() -> void:
 				b.disabled = false
 				UiKit.paint(b, UiKit.GREEN)
 			elif zi == e.zones_unlocked:
-				b.text = "UNLOCK %s" % Num.cash(e.zone_cost(zi))
+				b.text = "Unlock   %s" % Num.cash(e.zone_cost(zi))
 				b.disabled = e.cash < e.zone_cost(zi) or not e.shop_open()
 				UiKit.paint(b, UiKit.ORANGE)
 			else:
-				b.text = "LOCKED"
+				b.text = "Locked"
 				b.disabled = true)
 
 ## "Working: Kelp Forest 8/8 · Rocky Point 3/6" (best beach first), or where the next hire goes.
@@ -461,7 +453,7 @@ func _where(e: Empire, id: String) -> String:
 # ------------------------------------------------------------------ the shark (dawn briefing)
 func _shark() -> void:
 	var e := Game.empire
-	header.text = ("DAWN  ·  DAY %d" % e.day) if e.phase == "prep" else ("DAY %d" % e.day)
+	header.text = ("Dawn, day %d" % e.day) if e.phase == "prep" else ("Day %d" % e.day)
 	sub.text = "You owe a loan shark %s. Every nightfall he takes his payment out of your bank. Come up short and he breaks your knees (the run ends). Pay it all back to win." % Num.cash(Catalog.LOAN_TOTAL)
 	var due_row := _row("Tonight's payment", UiKit.RED)
 	var loan_bar := UiKit.bar(UiKit.GOLD, 8)
@@ -470,10 +462,9 @@ func _shark() -> void:
 		var em := Game.empire
 		due_row.title.text = "Tonight he wants %s" % Num.cash(em.debt_due())
 		var paid := Catalog.LOAN_TOTAL - em.loan_left
-		due_row.desc.text = "Loan left: %s of %s  ·  paid back %s\nTomorrow: about %s.  A day lasts %s." % [Num.cash(em.loan_left), Num.cash(Catalog.LOAN_TOTAL), Num.cash(paid), Num.cash(Catalog.debt(em.day + 1)), Num.duration(Catalog.DAY_SECONDS)]
-		# log scale: the loan is astronomically bigger than the first payments
-		loan_bar.set_value(clampf(log(1.0 + paid) / log(1.0 + Catalog.LOAN_TOTAL), 0.0, 1.0)))
-	_section("PAY EXTRA OFF THE LOAN (DAWN ONLY)")
+		due_row.desc.text = "Loan left: %s of %s  ·  paid back %s\nTomorrow: about %s.  A day lasts %s." % [Num.cash(em.loan_left), Num.cash(Catalog.LOAN_TOTAL), Num.cash(paid), Num.cash(maxf(Catalog.debt(em.day + 1), maxf(em.haul_floor, floor((em.day_hand + em.day_crew) * Catalog.SHARK_SHARE)))), Num.duration(Catalog.DAY_SECONDS)]
+		loan_bar.set_value(clampf(paid / Catalog.LOAN_TOTAL, 0.0, 1.0)))
+	_section("PAY EXTRA OFF THE LOAN (dawn only)")
 	var pay := UiKit.hbox(10)
 	list.add_child(pay)
 	for share in [0.25, 0.5, 1.0]:
@@ -484,7 +475,7 @@ func _shark() -> void:
 		pay.add_child(b)
 		refreshers.append(func() -> void:
 			var amt := minf(floor(Game.empire.cash * s), Game.empire.loan_left)
-			b.text = "PAY %s  (%s)" % ["ALL" if s >= 1.0 else "%d%%" % int(s * 100.0), Num.cash(amt)]
+			b.text = "Pay %s   %s" % ["all" if s >= 1.0 else "%d%%" % int(s * 100.0), Num.cash(amt)]
 			b.disabled = amt <= 0.0)
 	_section("TODAY'S SHENANIGANS")
 	if e.hazards.is_empty():
@@ -505,12 +496,12 @@ func _shark() -> void:
 					return
 				var hh: Dictionary = em.hazards[idx]
 				if bool(hh.get("paid", false)):
-					b.text = "SORTED"
+					b.text = "Resolved"
 					b.disabled = true
 					row.title.text = "%s  (sorted)" % d.name
 				else:
 					var c := em.hazard_fix_cost(hh)
-					b.text = "%s  %s" % ["PIZZA" if str(hh.id) == "strike" else "REPAIR", Num.cash(c)]
+					b.text = "%s  %s" % ["Pizza" if str(hh.id) == "strike" else "Repair", Num.cash(c)]
 					b.disabled = em.cash < c)
 	var odds := UiKit.label("", 15, UiKit.MUTED)
 	list.add_child(odds)
@@ -523,20 +514,20 @@ func _shark() -> void:
 		list.add_child(UiKit.spacer(0, 6))
 		list.add_child(go)
 		refreshers.append(func() -> void:
-			go.text = "START DAY %d   ·   the clock starts, the shops shut" % Game.empire.day)
+			go.text = "Start day %d" % Game.empire.day)
 
 # ------------------------------------------------------------------ beaches (crew placement)
 func _beaches() -> void:
 	var e := Game.empire
-	header.text = "THE BEACHES"
-	sub.text = "Place your crew at dawn. Anyone you don't place yourself works the best beach first. A King Tide floods a beach for the day: move people off it. Coordinators still sell a flooded beach's crate."
+	header.text = "Beach assignments"
+	sub.text = "Assign crews at dawn. Unassigned workers fill your most valuable beach first."
 	var top := UiKit.hbox(10)
 	list.add_child(top)
 	var idle_lbl := UiKit.label("", 17, UiKit.SAND)
 	idle_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	idle_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(idle_lbl)
-	var auto := UiKit.button("AUTO-PLACE ALL", func() -> void: Game.alloc_reset(), 18, UiKit.BLUE)
+	var auto := UiKit.button("Auto-place all", func() -> void: Game.alloc_reset(), 18, UiKit.BLUE)
 	auto.custom_minimum_size = Vector2(220, 46)
 	spend_buttons.append(auto)
 	top.add_child(auto)
@@ -563,10 +554,10 @@ func _beaches() -> void:
 			var em := Game.empire
 			var flags: Array[String] = []
 			if em.flooded(zone_i):
-				flags.append("KING TIDE: FLOODED")
+				flags.append("King Tide: flooded")
 			var rt := em.hazard_of("redtide")
 			if not rt.is_empty() and int(rt.zone) == zone_i:
-				flags.append("RED TIDE: HALF PRICE")
+				flags.append("Red Tide: half price")
 			row.title.text = str(z.name) + (("   ·   " + "  ·  ".join(flags)) if not flags.is_empty() else "")
 			row.title.add_theme_color_override("font_color", UiKit.RED if not flags.is_empty() else UiKit.CREAM)
 			row.desc.text = "%s  ·  %s per meat today  ·  crew bring in about %s / min" % [z.oyster, Num.cash(em.zone_value(zone_i)), Num.cash(_zone_income(em, zone_i) * 60.0)])

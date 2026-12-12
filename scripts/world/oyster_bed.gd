@@ -23,7 +23,11 @@ func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1000 + zone_i
 	for i in slots:
-		var p := Vector3(rng.randf_range(-size.x * 0.5, size.x * 0.5), 0.0, rng.randf_range(-size.y * 0.5, size.y * 0.5))
+		# A dense patch at the boardwalk opening and spaced rows further out.
+		var p := Vector3(-13.7 + (i % 3) * 1.75, 0, 3.5 - (i / 3) * 1.65)
+		if i >= 6:
+			p = Vector3(-16.0 + (i - 6) * 2.5, 0, rng.randf_range(-3.8, -1.0 if i < 10 else 3.5))
+		p.x += rng.randf_range(-0.18, 0.18)
 		spots.append(p)
 		live.append(null)
 		timers.append(rng.randf_range(0.0, 0.6))

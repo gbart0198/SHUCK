@@ -29,18 +29,99 @@ static func build(parent: Node3D) -> Dictionary:
 	_wall(root, Vector3(total_w * 0.5, 5, DEPTH_MAX + 1.0), Vector3(total_w + 4, 10, 2))
 	_wall(root, Vector3(total_w * 0.5, 5, -13.5), Vector3(total_w + 4, 10, 1))
 	# dunes / cliffs at the ends and along the back so the fog has something to swallow
-	for side in [-1.0, 1.0]:
-		var cx := -30.0 if side < 0.0 else total_w + 30.0
-		root.add_child(MeshFactory.box(Vector3(60, 9, 70), Color(0.24, 0.22, 0.2), Vector3(cx, 3.5, 12)))
-	for k in int(total_w / 9.0):
-		var h := 3.0 + fmod(float(k) * 2.37, 4.0)
-		var c := Catalog.zone(zone_at(float(k) * 9.0)).sand as Color
-		root.add_child(MeshFactory.box(Vector3(10, h, 8), c.darkened(0.35), Vector3(float(k) * 9.0 + 4.5, h * 0.5 - 0.5, DEPTH_MAX + 4.5), Vector3(0, fmod(float(k), 3.0) * 0.08 - 0.08, 0)))
+	_shoreline(root, total_w)
+	_headlands(root, total_w)
 	for i in n:
 		_zone(root, i, refs)
 	_boardwalk(root, total_w)
 	_hub(root, refs)
 	return refs
+
+## Two uneven dune lines, with wind-bent spruce silhouettes between the roofs.
+static func _headlands(root: Node3D, width: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 572
+	for k in range(-1, int(width / 8.0) + 2):
+		var x := k * 8.0
+		var sand: Color = Catalog.zone(zone_at(x)).sand
+		var rock := Color("3b4952").lerp(sand, 0.24)
+		var high := rng.randf_range(5.0, 13.0)
+		var far := MeshFactory.loft([[-1, 17, 11], [high * 0.51, 11, 8, 1.8], [high, 2.74, 3.7, 3]], rock, Vector3(x, 0, 48), Vector3(0, rng.randf_range(-0.7, 0.7), 0), 8)
+		root.add_child(far)
+		var h := rng.randf_range(2.1, 4.7)
+		var dune := MeshFactory.loft([[-1, 10, 6], [h * 0.72, 6.2, 4.4, 0.5], [h, 3.3, 2.9, 1.3]], sand.lerp(rock, 0.59), Vector3(x, 0, 34.9), Vector3(0, rng.randf_range(-0.28, 0.28), 0), 9)
+		root.add_child(dune)
+		for j in rng.randi_range(0, 3):
+			var pine := Node3D.new()
+			pine.position = Vector3(x + rng.randf_range(-3.3, 3.3), h * 0.67, 34.6 + j * 0.64)
+			pine.rotation.z = rng.randf_range(-0.19, 0.04)
+			pine.scale = Vector3.ONE * rng.randf_range(0.57, 1.34)
+			root.add_child(pine)
+			pine.add_child(MeshFactory.cylinder(0.14, 3.4, Color("49352c"), Vector3.UP * 1.7))
+			var green := Color("223c3b").lerp(rock, rng.randf_range(0.1, 0.52))
+			pine.add_child(MeshFactory.loft([[1.38, 1.32, 1.4], [2.47, 0.69, 0.72], [2.49, 1.06, 1.12],
+				[3.45, 0.51, 0.57], [3.5, 0.73, 0.8], [5.2, 0.04, 0.04]], green, Vector3.ZERO, Vector3.ZERO, 7))
+
+## Worn plank promenade, with marram clumps at its ends and in the gaps between stores.
+static func _promenade(hub: Node3D, wood: Color) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 74
+	for i in 71:
+		var p := Vector3(2.75 + i * 0.55, 0.022, 17.74 + rng.randf_range(-0.065, 0.065))
+		hub.add_child(MeshFactory.box(Vector3(0.53, 0.063, 3.98), wood.lightened(rng.randf_range(0.01, 0.13)), p))
+	for x: float in [3.2, 11.6, 12.9, 21.3, 22.6, 31.6, 33.1, 40.7]:
+		var pos := Vector3(x, 0, rng.randf_range(20.1, 21.4))
+		hub.add_child(MeshFactory.sphere(0.56, Color("535655"), pos, Vector3(1.7, 0.83, 1.3)))
+		for j in 3:
+			var clump := pos + Vector3(rng.randf_range(-0.97, 0.97), -0.06, rng.randf_range(-1.1, -0.4))
+			for b in 5:
+				var height := rng.randf_range(0.36, 0.94)
+				hub.add_child(MeshFactory.loft([[0, 0.063, 0.055], [height * 0.7, 0.044, 0.03], [height, 0.003, 0.004, 0.09]],
+					Color("797a48").lerp(Color("beb771"), rng.randf()), clump, Vector3(rng.randf_range(-0.42, 0.42), 0, (b - 2) * 0.32), 4))
+
+## Break the silhouette with outcrops, distant headlands and a working harbour light.
+static func _shoreline(root: Node3D, width: float) -> void:
+	var rock := Color(0.19, 0.25, 0.29)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 498
+	for side in [-5.0, width + 5.0]:
+		for k in 12:
+			var pos := Vector3(side, -0.6, -23 + k * 5)
+			var scale := Vector3(5.2, rng.randf_range(2.5, 7.0), 5.0)
+			root.add_child(MeshFactory.sphere(1.0, rock.lightened(0.03 * (k % 4)), pos, scale))
+	for k in 19:
+		var x := k * 23.0 - 18.0
+		var z := rng.randf_range(-83.0, -47.0)
+		for j in 3:
+			var scale := Vector3(rng.randf_range(8, 17), rng.randf_range(3, 13), 9)
+			root.add_child(MeshFactory.sphere(1.0, rock, Vector3(x + j * 5, -1.0, z + j * 2), scale))
+	for k in 4:
+		var island := Node3D.new()
+		island.position = Vector3(-3 + k * 98, 0, -32 - k % 2 * 7)
+		root.add_child(island)
+		for j in 6:
+			island.add_child(MeshFactory.sphere(1.0, rock, Vector3(-6 + j * 2.5, 0, j % 2), Vector3(4, 3.2 - absf(2.5 - j) * 0.7, 4)))
+		for j in 5:
+			var stripe := MeshFactory.cylinder(1.5 - j * 0.12, 1.7, Color("eee2c3") if j % 2 == 0 else Color("c34532"), Vector3(0, 3 + j * 1.6, 0))
+			(stripe.mesh as CylinderMesh).top_radius -= 0.12
+			island.add_child(stripe)
+		island.add_child(MeshFactory.cylinder(1.35, 0.3, rock, Vector3(0, 10.2, 0)))
+		var lens := MeshFactory.cylinder(0.75, 1.45, Color.WHITE, Vector3(0, 11, 0))
+		lens.material_override = MeshFactory.material(Color.WHITE, 0.2, 0.0, Color(1.8, 0.94, 0.32))
+		island.add_child(lens)
+		var roof := MeshFactory.cylinder(1.18, 1.2, rock, Vector3(0, 12.3, 0))
+		(roof.mesh as CylinderMesh).top_radius = 0.08
+		island.add_child(roof)
+		var flock := Node3D.new()
+		island.add_child(flock)
+		for j in 5:
+			var gull := MeshFactory.gull()
+			gull.scale *= 1.6
+			gull.position = Vector3(12 + j, 8.0 + sin(j * 1.7) * 1.7, j * 2 - 6)
+			flock.add_child(gull)
+			_bob(gull, 0.55, 1.4 + j * 0.2)
+		var orbit := flock.create_tween().set_loops()
+		orbit.tween_property(flock, "rotation:y", TAU, 26.0).from(0.0)
 
 static func _environment(root: Node3D, refs: Dictionary) -> void:
 	var z := Catalog.zone(0)
@@ -49,24 +130,24 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	sky_mat.sky_horizon_color = z.sky_bottom
 	sky_mat.ground_horizon_color = z.sky_bottom
 	sky_mat.ground_bottom_color = z.water
-	sky_mat.sun_angle_max = 8.0
-	sky_mat.sky_curve = 0.12
+	sky_mat.sun_angle_max = 5.0
+	sky_mat.sky_curve = 0.32
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = z.sky_bottom
-	env.ambient_light_energy = z.ambient
+	env.ambient_light_color = Color("c9d9ee")
+	env.ambient_light_energy = z.ambient * 1.45
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.fog_enabled = true
 	env.fog_light_color = z.fog
-	env.fog_density = 0.022
-	env.fog_sky_affect = 0.6
+	env.fog_density = 0.017
+	env.fog_sky_affect = 0.24
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
-	env.glow_bloom = 0.1
+	env.glow_bloom = 0.045
 	var we := WorldEnvironment.new()
 	we.environment = env
 	root.add_child(we)
@@ -75,7 +156,7 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = z.light
 	sun.light_energy = z.light_energy
-	sun.rotation_degrees = Vector3(-24, -62, 0)
+	sun.rotation_degrees = Vector3(-12, 158, 0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 50.0
 	root.add_child(sun)
@@ -108,8 +189,9 @@ static func blend_atmosphere(refs: Dictionary, x: float, dt: float, night := 0.0
 	sky.ground_horizon_color = sky.sky_horizon_color
 	sky.ground_bottom_color = sky.ground_bottom_color.lerp((a.water as Color).lerp(b.water, t), k)
 	env.fog_light_color = env.fog_light_color.lerp((a.fog as Color).lerp(b.fog, t).lerp(Color(0.05, 0.06, 0.1), n), k)
-	env.ambient_light_color = env.ambient_light_color.lerp((a.sky_bottom as Color).lerp(b.sky_bottom, t).lerp(moon, n), k)
-	env.ambient_light_energy = lerpf(env.ambient_light_energy, lerpf(float(a.ambient), float(b.ambient), t) * (1.0 - 0.45 * n), k)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color("c9d9ee").lerp(moon, n), k)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, lerpf(float(a.ambient), float(b.ambient), t) * (1.45 - 0.7 * n), k)
+	sun.rotation.x = deg_to_rad(-12.0 + n * 13.0)
 	sun.light_color = sun.light_color.lerp((a.light as Color).lerp(b.light, t).lerp(moon, n), k)
 	sun.light_energy = lerpf(sun.light_energy, lerpf(float(a.light_energy), float(b.light_energy), t) * (1.0 - 0.7 * n), k)
 
@@ -141,29 +223,45 @@ static func _solid(root: Node3D, pos: Vector3, size: Vector3, color: Color) -> N
 	root.add_child(n)
 	return n
 
-## Painted-board lettering: cream text, dark outline, sits on a plank (not a billboard).
-static func sign_text(text: String, size := 64, color := Color(0.94, 0.91, 0.83), pos := Vector3.ZERO, rot_y := 0.0) -> Label3D:
+## Fit painted letters inside the timber, not a screen-facing billboard.
+static func sign_text(text: String, size := 64, color := Color("f6e6c4"), pos := Vector3.ZERO, rot_y := 0.0, width := 3.0) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
+	l.font = UiKit.serif()
 	l.font_size = size
-	l.outline_size = 10
+	l.outline_size = 2
 	l.modulate = color
-	l.outline_modulate = Color(0.12, 0.07, 0.04)
-	l.pixel_size = 0.0045
+	l.outline_modulate = Color("1f2627")
+	l.double_sided = false
+	var longest := 1.0
+	for line in text.split("\n"):
+		longest = maxf(longest, l.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	l.pixel_size = minf(0.0045, width / longest)
 	l.position = pos
 	l.rotation.y = rot_y
+	l.visibility_range_end = 42.0
+	l.visibility_range_end_margin = 3.0
 	return l
 
-## A plank sign on two posts, readable from the +Z side (the boardwalk).
+## Local -Z faces the customer. The lip and pins give the sign a readable edge in shadow.
+static func _plaque(root: Node3D, pos: Vector3, title: String, width: float, height: float, trim: Color, size := 64) -> Label3D:
+	var face := Color("1c353b")
+	root.add_child(MeshFactory.box(Vector3(width, height, 0.09), face, pos))
+	for side: float in [-1, 1]:
+		root.add_child(MeshFactory.box(Vector3(width + 0.055, 0.038, 0.12), trim, pos + Vector3(0, side * height * 0.48, 0)))
+		root.add_child(MeshFactory.cylinder(0.026, 0.019, Color("cda466"), pos + Vector3(side * (width * 0.5 - 0.075), 0, -0.05), Vector3(PI * 0.5, 0, 0)))
+	var label := sign_text(title, size, Color("f7e6c1"), pos + Vector3(0, 0, -0.052), PI, width - 0.34)
+	root.add_child(label)
+	return label
+
 static func board(root: Node3D, pos: Vector3, text: String, wood: Color, accent: Color, width := 2.4, rot_y := 0.0, height := 2.4) -> Node3D:
 	var n := Node3D.new()
 	n.position = pos
-	n.rotation.y = rot_y
-	for x in [-width * 0.45, width * 0.45]:
-		n.add_child(MeshFactory.box(Vector3(0.1, height, 0.1), wood.darkened(0.25), Vector3(x, height * 0.5, 0)))
-	n.add_child(MeshFactory.box(Vector3(width, 0.6, 0.08), wood.lightened(0.08), Vector3(0, height - 0.2, 0)))
-	n.add_child(MeshFactory.box(Vector3(width, 0.06, 0.1), accent.darkened(0.2), Vector3(0, height - 0.53, 0.01)))
-	n.add_child(sign_text(text, 64, Color(0.94, 0.91, 0.83), Vector3(0, height - 0.2, 0.05)))
+	n.rotation.y = rot_y + PI
+	for x in [-width * 0.43, width * 0.43]:
+		n.add_child(MeshFactory.box(Vector3(0.125, height, 0.125), wood.darkened(0.25), Vector3(x, height * 0.5, 0)))
+		n.add_child(MeshFactory.box(Vector3(0.138, 0.24, 0.138), accent.darkened(0.22), Vector3(x, 0.34, 0)))
+	_plaque(n, Vector3(0, height - 0.2, -0.103), text, width, 0.62, accent)
 	root.add_child(n)
 	return n
 
@@ -172,8 +270,9 @@ static func lamp(root: Node3D, pos: Vector3, color: Color, energy := 2.6, rng :=
 	l.position = pos
 	root.add_child(l)
 	l.add_child(MeshFactory.cylinder(0.015, 0.5, Color(0.15, 0.14, 0.13), Vector3(0, 0.25, 0)))
-	l.add_child(MeshFactory.cylinder(0.2, 0.13, Color(0.3, 0.26, 0.22), Vector3(0, -0.02, 0)))
-	var bulb := MeshFactory.sphere(0.07, Color(1, 0.88, 0.6), Vector3(0, -0.1, 0))
+	l.add_child(MeshFactory.loft([[-0.065, 0.235, 0.235], [-0.035, 0.233, 0.233], [0.043, 0.09, 0.09], [0.12, 0.072, 0.072]], Color("29424a")))
+	l.add_child(MeshFactory.cylinder(0.233, 0.016, Color("b9894f"), Vector3(0, -0.07, 0)))
+	var bulb := MeshFactory.sphere(0.084, Color(1, 0.88, 0.6), Vector3(0, -0.1, 0))
 	bulb.material_override = MeshFactory.material(Color(1, 0.9, 0.65), 0.2, 0.0, Color(1, 0.8, 0.45))
 	l.add_child(bulb)
 	var omni := OmniLight3D.new()
@@ -197,9 +296,11 @@ static func _zone(root: Node3D, i: int, refs: Dictionary) -> void:
 	# mudflat: darker wet ground, a sheet of shallow water, stones
 	zr.add_child(MeshFactory.box(Vector3(w, 0.02, 14), (z.sand as Color).darkened(0.3), Vector3(x0 + w * 0.5, 0.005, -7)))
 	var water := MeshFactory.box(Vector3(w, 0.04, 40), z.water, Vector3(x0 + w * 0.5, 0.03, -20.5))
-	var wm := MeshFactory.material(z.water, 0.08, 0.2)
-	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.albedo_color = Color(z.water.r, z.water.g, z.water.b, 0.6)
+	var wm := ShaderMaterial.new()
+	wm.shader = preload("res://scripts/world/surf.gdshader")
+	wm.set_shader_parameter("deep", z.water)
+	wm.set_shader_parameter("foam", Color("98dbd6").lerp(z.accent, 0.22))
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.material_override = wm
 	zr.add_child(water)
 	var rng := RandomNumberGenerator.new()
@@ -210,9 +311,20 @@ static func _zone(root: Node3D, i: int, refs: Dictionary) -> void:
 	# wooden posts marking the tideline, like an old pier
 	for k in 7:
 		var px := x0 + 3.0 + float(k) * (w - 6.0) / 6.0
-		zr.add_child(MeshFactory.cylinder(0.14, 2.4, wood.darkened(0.3), Vector3(px, 0.6, -11.5)))
+		var height := rng.randf_range(0.95, 1.85)
+		var post := Vector3(px, height, -11.5)
+		zr.add_child(MeshFactory.cylinder(0.14, height + 0.2, wood.darkened(0.15), Vector3(px, height * 0.5 - 0.1, -11.5)))
+		zr.add_child(MeshFactory.cylinder(0.155, 0.17, Color("d7b47a"), post - Vector3.UP * 0.23))
+		if k == 1 or k == 4:
+			var bird := MeshFactory.gull()
+			bird.position = post + Vector3.UP * 0.2
+			bird.rotation.y = 2.2
+			bird.scale *= 1.35
+			zr.add_child(bird)
+		elif k % 2 == 0:
+			zr.add_child(MeshFactory.box(Vector3(0.72, 0.36, 0.04), z.accent, post + Vector3(0.4, -0.22, 0), Vector3(0, -0.18, -0.08)))
 	var bed := OysterBed.new()
-	bed.setup(i, Vector2(w - 8.0, 8.0), 14)
+	bed.setup(i, Vector2(w - 8.0, 8.0), 20)
 	bed.position = Vector3(x0 + w * 0.5, 0, -6.5)
 	zr.add_child(bed)
 	refs.beds.append(bed)
@@ -259,8 +371,12 @@ static func _zone(root: Node3D, i: int, refs: Dictionary) -> void:
 		toll.position = Vector3(-0.4, 0, -2)
 		toll.rotation.y = -PI * 0.5
 		gate.add_child(toll)
-		toll.add_child(MeshFactory.box(Vector3(2.8, 1.2, 0.08), wood.lightened(0.08), Vector3(0, 2.6, 0)))
-		toll.add_child(sign_text("%s\n%s" % [str(z.name).to_upper(), Num.cash(float(z.gate))], 60, (z.accent as Color).lightened(0.3), Vector3(0, 2.6, 0.05)))
+		toll.add_child(MeshFactory.box(Vector3(2.8, 1.2, 0.08), Color("24363b"), Vector3(0, 2.6, 0)))
+		toll.add_child(sign_text("%s\n%s" % [str(z.name).to_upper(), Num.cash(float(z.gate))], 60, (z.accent as Color).lightened(0.3), Vector3(0, 2.6, 0.05), 2.54))
+		for side: float in [-1, 1]:
+			toll.add_child(MeshFactory.box(Vector3(0.122, 3.22, 0.13), wood.darkened(0.2), Vector3(side * 1.15, 1.61, -0.102)))
+		toll.add_child(MeshFactory.box(Vector3(0.09, 0.9, 0.09), wood, Vector3(0, 3.64, -0.12)))
+		toll.add_child(MeshFactory.box(Vector3(0.09, 0.09, 0.6), wood, Vector3(0, 4.09, 0.12)))
 		lamp(toll, Vector3(0, 3.6, 0.3), z.light, 2.0, 5.0)
 		zr.add_child(gate)
 		refs.gates[i] = gate
@@ -277,41 +393,61 @@ static func _boardwalk(root: Node3D, total_w: float) -> void:
 		root.add_child(MeshFactory.box(Vector3(1.0, 0.08, 3.2), wood.lightened(0.05 * float(k % 3)), Vector3(x, 0.04, 2.0)))
 	for k in int(total_w / 4.0):
 		var x := 2.0 + float(k) * 4.0
+		if is_equal_approx(fmod(x, Catalog.ZONE_WIDTH), 10.0):
+			continue
 		var wood: Color = Catalog.zone(zone_at(x)).wood
 		root.add_child(MeshFactory.cylinder(0.08, 0.9, wood.darkened(0.3), Vector3(x, 0.45, 0.35)))
 	# the rail has a gap on every beach (local x 30.6..33.8) where the crew go down to the flats (CrewYard.GAP_X)
 	var rail := Color(0.55, 0.48, 0.36)
-	var from := 0.0
 	for i in Catalog.ZONES.size():
 		var x0 := zone_x(i)
-		var to := x0 + 30.6
-		root.add_child(MeshFactory.box(Vector3(to - from, 0.05, 0.05), rail, Vector3((from + to) * 0.5, 0.85, 0.35)))
-		for gx in [x0 + 30.6, x0 + 33.8]:
-			root.add_child(MeshFactory.cylinder(0.11, 1.1, Color(0.3, 0.22, 0.15), Vector3(gx, 0.55, 0.35)))
-		from = x0 + 33.8
-	root.add_child(MeshFactory.box(Vector3(total_w - from, 0.05, 0.05), rail, Vector3((from + total_w) * 0.5, 0.85, 0.35)))
+		for span in [Vector2(0, 7.8), Vector2(12.2, 30.6), Vector2(33.8, Catalog.ZONE_WIDTH)]:
+			root.add_child(MeshFactory.box(Vector3(span.y - span.x, 0.05, 0.05), rail, Vector3(x0 + (span.x + span.y) * 0.5, 0.85, 0.35)))
+		for gx in [7.8, 12.2, 30.6, 33.8]:
+			root.add_child(MeshFactory.cylinder(0.11, 1.1, Color(0.3, 0.22, 0.15), Vector3(x0 + gx, 0.55, 0.35)))
 
 static func _bench(root: Node3D, pos: Vector3, wood: Color, accent: Color, light: Color) -> void:
 	var n := _solid(root, pos + Vector3(0, 0.5, 0.6), Vector3(3.0, 1.0, 1.0), wood.darkened(0.2))
 	n.add_child(MeshFactory.box(Vector3(3.1, 0.09, 1.1), wood.lightened(0.12), Vector3(0, 0.54, 0)))
+	# A dark cutting mat and brass corners frame the impact without another HUD panel.
+	var mat := Color("254649")
+	n.add_child(MeshFactory.box(Vector3(1.04, 0.028, 0.76), mat, Vector3(0.12, 0.605, -0.12)))
+	for x in [-0.35, 0.59]:
+		for z in [-0.445, 0.205]:
+			n.add_child(MeshFactory.cylinder(0.023, 0.012, Color("d69c59"), Vector3(x, 0.62, z)))
+	var shell := MeshFactory.oyster(Color("7d8792"), Color("dfad77"), false, Vector3(0.48, 0.62, 0.45))
+	shell.position = Vector3(0.12, 0.61, -0.12)
+	shell.rotation.y = 0.64
+	n.add_child(shell)
+	for j in 9:
+		var plank := wood.darkened(0.26 + 0.045 * (j % 3))
+		n.add_child(MeshFactory.box(Vector3(0.32, 0.88, 0.035), plank, Vector3((j - 4) * 0.33, 0, -0.51)))
+	n.add_child(MeshFactory.box(Vector3(3.02, 0.075, 0.055), mat, Vector3(0, 0.42, -0.54)))
 	var k := MeshFactory.knife(Color(0.8, 0.82, 0.84))
 	k.position = Vector3(0.9, 0.6, 0)
 	n.add_child(k)
 	for j in 6:
 		var s := MeshFactory.shell(0.2, 0.26, 0.07, Color(0.58, 0.58, 0.55))
-		s.position = Vector3(-1.2 + j * 0.16, 0.6, (j % 3) * 0.12 - 0.12)
+		s.position = Vector3(-1.26 + j * 0.125, 0.6, (j % 3) * 0.12 - 0.12)
 		s.rotation.y = j * 0.9
 		n.add_child(s)
 	n.add_child(MeshFactory.cylinder(0.16, 0.26, Color(0.55, 0.57, 0.58), Vector3(1.25, 0.68, 0.2)))
 	for x in [-1.6, 1.6]:
 		root.add_child(MeshFactory.box(Vector3(0.14, 2.8, 0.14), wood.darkened(0.25), pos + Vector3(x, 1.4, 1.35)))
 	root.add_child(MeshFactory.box(Vector3(3.6, 0.1, 1.8), wood.darkened(0.1), pos + Vector3(0, 2.85, 0.75), Vector3(0.18, 0, 0)))
-	root.add_child(MeshFactory.box(Vector3(3.3, 2.2, 0.08), wood.darkened(0.35), pos + Vector3(0, 1.6, 1.4)))
-	var sm := MeshFactory.box(Vector3(1.6, 0.36, 0.06), accent, pos + Vector3(0, 2.5, 1.32))
-	sm.material_override = MeshFactory.material(accent, 0.5, 0.0, accent * 0.6)
-	root.add_child(sm)
-	root.add_child(sign_text("SHUCK", 64, Color(1, 0.97, 0.9), pos + Vector3(0, 2.5, 1.28), PI))
-	lamp(root, pos + Vector3(0, 2.4, 0.4), light, 2.6, 6.0)
+	for j in 7:
+		var board_color := wood.darkened(0.37 + 0.045 * (j % 3))
+		root.add_child(MeshFactory.box(Vector3(3.28, 0.298, 0.085), board_color, pos + Vector3(0, 0.68 + j * 0.31, 1.4)))
+	for side in [-1, 1]:
+		root.add_child(MeshFactory.box(Vector3(0.12, 1.92, 0.08), wood.darkened(0.23), pos + Vector3(side * 1.38, 1.72, 1.31)))
+		# Painted cork floats on short cords.
+		var y: float = 1.77 + 0.11 * side
+		var x: float = 1.1 * side
+		root.add_child(MeshFactory.cylinder(0.011, 2.66 - y, Color("c2996c"), pos + Vector3(x, (2.66 + y) * 0.5, 1.16)))
+		root.add_child(MeshFactory.sphere(0.125, Color("c45632") if side > 0 else mat, pos + Vector3(x, y, 1.16), Vector3(1, 1.57, 1)))
+		root.add_child(MeshFactory.cylinder(0.128, 0.062, Color("eddbb6"), pos + Vector3(x, y, 1.16)))
+	_plaque(root, pos + Vector3(0, 2.373, 1.278), "SHUCK", 1.74, 0.449, accent)
+	lamp(root, pos + Vector3(0.86, 2.46, 0.4), light, 1.26, 5.5)
 
 static func _sell_dock(root: Node3D, pos: Vector3, wood: Color) -> void:
 	for k in 5:
@@ -325,6 +461,8 @@ static func _sell_dock(root: Node3D, pos: Vector3, wood: Color) -> void:
 	root.add_child(MeshFactory.box(Vector3(0.1, 1.6, 0.1), Color(0.3, 0.3, 0.32), pos + Vector3(1.3, 0.9, -1.3)))
 	root.add_child(MeshFactory.cylinder(0.3, 0.04, Color(0.6, 0.6, 0.6), pos + Vector3(1.3, 1.5, -1.0)))
 	board(root, pos + Vector3(0, 0, -1.9), "SELL", wood, Color(0.45, 0.85, 0.55), 1.8)
+	root.add_child(MeshFactory.box(Vector3(0.09, 1.09, 0.09), wood, pos + Vector3(0, 2.77, -1.976)))
+	root.add_child(MeshFactory.box(Vector3(0.09, 0.09, 0.66), wood, pos + Vector3(0, 3.3, -1.74)))
 	lamp(root, pos + Vector3(0, 2.8, -1.5), Color(1, 0.85, 0.6), 2.0, 5.0)
 
 static func _decor(root: Node3D, i: int) -> void:
@@ -368,10 +506,13 @@ static func _decor(root: Node3D, i: int) -> void:
 			6:
 				root.add_child(MeshFactory.box(Vector3(0.5, rng.randf_range(3, 7), 0.5), Color(0.08, 0.08, 0.1), p + Vector3(0, 2, 0), Vector3(0, rng.randf() * PI, rng.randf_range(-0.2, 0.2))))
 	# street lamps along the boardwalk
+	var wood: Color = z.wood
 	for k in 3:
 		var lx := x0 + 4.5 + float(k) * 15.0
-		root.add_child(MeshFactory.box(Vector3(0.12, 3.2, 0.12), Color(0.18, 0.17, 0.16), Vector3(lx, 1.6, 4.0)))
-		lamp(root, Vector3(lx, 3.3, 4.0), z.light, 1.6 if i < 6 else 2.4, 8.0)
+		root.add_child(MeshFactory.box(Vector3(0.132, 3.74, 0.132), Color("43372f"), Vector3(lx, 1.87, 4.0)))
+		root.add_child(MeshFactory.box(Vector3(0.11, 0.11, 1.09), wood, Vector3(lx, 3.67, 3.68)))
+		root.add_child(MeshFactory.box(Vector3(0.072, 0.84, 0.072), wood, Vector3(lx, 3.34, 3.72), Vector3(-0.73, 0, 0)))
+		lamp(root, Vector3(lx, 3.17, 3.26), z.light, 1.6 if i < 6 else 2.4, 8.0)
 
 # ------------------------------------------------------------------ HQ
 static func _hub(root: Node3D, refs: Dictionary) -> void:
@@ -380,19 +521,11 @@ static func _hub(root: Node3D, refs: Dictionary) -> void:
 	root.add_child(hub)
 	var z := Catalog.zone(0)
 	var wood: Color = z.wood
+	_promenade(hub, wood)
 	_booth(hub, refs, "shop", Vector3(7, 0, 19), "TACKLE & TOOLS", wood, Color(0.35, 0.55, 0.62), "Upgrade Shop")
 	_booth(hub, refs, "crew", Vector3(17, 0, 20), "HIRING HALL", wood, z.accent, "Crew HQ: hire workers and robots")
 	_booth(hub, refs, "pets", Vector3(27, 0, 20), "CLAM HATCHERY", wood, Color(0.75, 0.45, 0.55), "Pet Clams: hatch pets with pearls")
 	_booth(hub, refs, "reshell", Vector3(37, 0, 19), "PEARL MERCHANT", wood, Color(0.95, 0.8, 0.4), "Re-Shell: reset for a Golden Shell")
-	var egg := MeshFactory.pearl(Color(0.95, 0.92, 0.88), 0.45)
-	egg.position = Vector3(27, 1.6, 21.0)
-	hub.add_child(egg)
-	var big := MeshFactory.pearl(Color(1.0, 0.86, 0.5), 0.6)
-	big.position = Vector3(37, 1.8, 20.0)
-	hub.add_child(big)
-	refs["shrine"] = big
-	_bob(big, 0.25, 2.6)
-	_bob(egg, 0.15, 1.9)
 	# Old Gus's table: gamble today's haul (dice, War)
 	var gt := GambleTable.new()
 	gt.position = Vector3(21.5, 0, 13.0)
@@ -400,6 +533,8 @@ static func _hub(root: Node3D, refs: Dictionary) -> void:
 	refs["gamble"] = gt
 	var gst := Station.new().setup("gamble", 0, 2.3, "Old Gus: games of chance", Vector3(2.2, 1.6, 1.6))
 	gst.position = gt.position
+	gst.collision_layer = 0
+	Counter.stock_table(gt, refs)
 	hub.add_child(gst)
 	refs.stations.append(gst)
 	# the Muddy Shallows crew outpost is built by _crew_yard like every other beach
@@ -418,10 +553,8 @@ static func _crew_yard(root: Node3D, i: int, refs: Dictionary) -> void:
 	var cr := MeshFactory.crate(Vector3(2.2, 1.2, 1.8), wood.lightened(0.1))
 	cr.position = crate_pos + Vector3(0, 0.6, 0)
 	root.add_child(cr)
-	var bin_lbl := sign_text("DOCK BIN", 48, Color(0.75, 0.85, 0.9), bin_pos + Vector3(0, 1.6, -0.92), PI)
-	root.add_child(bin_lbl)
-	var crate_lbl := sign_text("MEAT CRATE", 48, Color(0.95, 0.8, 0.7), crate_pos + Vector3(0, 1.6, -0.92), PI)
-	root.add_child(crate_lbl)
+	var bin_lbl := _plaque(root, bin_pos + Vector3(0, 0.62, -0.934), "DOCK BIN", 1.69, 0.65, Color("82a8aa"), 45)
+	var crate_lbl := _plaque(root, crate_pos + Vector3(0, 0.62, -0.934), "MEAT CRATE", 1.69, 0.65, Color("ba764e"), 45)
 	var bin_st := Station.new().setup("bin", i, 2.5, "Dock Bin", Vector3(2.4, 1.6, 2.0))
 	bin_st.position = bin_pos
 	root.add_child(bin_st)
@@ -431,6 +564,9 @@ static func _crew_yard(root: Node3D, i: int, refs: Dictionary) -> void:
 	_solid(root, Vector3(x0 + 36, 0.5, 12.6), Vector3(4, 1, 1), wood.darkened(0.15))
 	root.add_child(MeshFactory.box(Vector3(4.1, 0.08, 1.1), wood.lightened(0.1), Vector3(x0 + 36, 1.04, 12.6)))
 	_market_cart(root, market, wood)
+	for x in [34.1, 37.9]:
+		root.add_child(MeshFactory.box(Vector3(0.104, 3.29, 0.104), wood, Vector3(x0 + x, 1.645, 12.71)))
+	root.add_child(MeshFactory.box(Vector3(4.46, 0.121, 1.82), Color("31515b"), Vector3(x0 + 36, 3.32, 12.45), Vector3(-0.12, 0, 0)))
 	lamp(root, Vector3(x0 + 36, 2.8, 12.4), z.light, 2.2, 7.0)
 	refs.yards.append({"bin_pos": bin_pos, "crate_pos": crate_pos, "crew_bench": bench, "market": market,
 		"bin_label": bin_lbl, "crate_label": crate_lbl})
@@ -447,26 +583,81 @@ static func _market_cart(root: Node3D, pos: Vector3, wood: Color) -> void:
 		var c := MeshFactory.crate(Vector3(0.5, 0.38, 0.45), Color(0.6, 0.35, 0.3))
 		c.position = pos + Vector3(-0.3 + float(k % 2) * 0.55, 0.82 + float(k / 2) * 0.4, 0.05)
 		root.add_child(c)
-	root.add_child(sign_text("MARKET", 40, Color(0.95, 0.86, 0.7), pos + Vector3(0, 1.75, 0.0), PI))
+	for side: float in [-1, 1]:
+		root.add_child(MeshFactory.box(Vector3(0.052, 1.28, 0.052), wood, pos + Vector3(0.58 * side, 1.22, 0.32)))
+	_plaque(root, pos + Vector3(0, 1.82, 0.26), "MARKET", 1.42, 0.38, wood, 42)
 
 static func _booth(root: Node3D, refs: Dictionary, kind: String, pos: Vector3, title: String, wood: Color, accent: Color, tip: String) -> void:
-	# a small shack: counter facing the boardwalk (-Z), back wall, striped awning, name board
-	_solid(root, pos + Vector3(0, 0.55, 0.9), Vector3(3.6, 1.1, 1.0), wood.darkened(0.15))
-	root.add_child(MeshFactory.box(Vector3(3.7, 0.08, 1.1), wood.lightened(0.12), pos + Vector3(0, 1.12, 0.9)))
-	_solid(root, pos + Vector3(0, 1.6, 2.6), Vector3(4.2, 3.2, 0.2), wood.darkened(0.3))
-	for x in [-2.0, 2.0]:
-		root.add_child(MeshFactory.box(Vector3(0.14, 3.0, 0.14), wood.darkened(0.25), pos + Vector3(x, 1.5, 0.4)))
-	for s in 6:
-		var c := accent if s % 2 == 0 else Color(0.9, 0.87, 0.8)
-		root.add_child(MeshFactory.box(Vector3(0.72, 0.06, 2.4), c.darkened(0.15), pos + Vector3(-1.8 + s * 0.72, 3.05, 1.3), Vector3(-0.22, 0, 0)))
-	root.add_child(MeshFactory.box(Vector3(3.4, 0.6, 0.08), wood.lightened(0.1), pos + Vector3(0, 3.55, 0.25)))
-	root.add_child(sign_text(title, 60, Color(0.94, 0.91, 0.83), pos + Vector3(0, 3.55, 0.2), PI))
-	lamp(root, pos + Vector3(0, 2.7, 1.1), Color(1, 0.82, 0.55), 2.2, 6.0)
+	var hut := Node3D.new()
+	hut.position = pos
+	root.add_child(hut)
+	var paint := accent.lerp(Color("183641"), 0.48)
+	var cream := Color("e2c69b")
+	var beams := wood.darkened(0.36)
+	var roof: Color = {"shop": Color("375665"), "crew": Color("914839"), "pets": Color("406359"), "reshell": Color("4c485d")}[kind]
+	var pitch := 0.38 if kind in ["crew", "reshell"] else 0.265
+	var ridge := 3.15 + 2.34 * tan(pitch)
+	# The ridge runs inland. Side panels and the projecting eaves read from the boardwalk.
+	_solid(hut, Vector3(0, 0.55, 0.9), Vector3(3.6, 1.1, 1.0), beams)
+	_solid(hut, Vector3(0, 1.6, 2.6), Vector3(4.2, 3.2, 0.2), beams)
+	hut.add_child(MeshFactory.box(Vector3(4.32, 0.12, 3.14), wood, Vector3(0, 0.06, 1.22)))
+	for j in 13:
+		var shade := paint.lightened(0.022 * (j * 5 % 4))
+		hut.add_child(MeshFactory.box(Vector3(0.267, 0.96, 0.057), shade, Vector3((j - 6) * 0.276, 0.59, 0.378)))
+	for y in [0.18, 1.01]:
+		hut.add_child(MeshFactory.box(Vector3(3.67, 0.076, 0.087), beams, Vector3(0, y, 0.336)))
+	hut.add_child(MeshFactory.box(Vector3(3.88, 0.117, 1.23), wood.lightened(0.15), Vector3(0, 1.13, 0.88)))
+	for side: float in [-1, 1]:
+		hut.add_child(MeshFactory.box(Vector3(0.16, 3.24, 0.16), beams, Vector3(1.97 * side, 1.62, 0.35)))
+		hut.add_child(MeshFactory.box(Vector3(0.2, 0.58, 0.21), paint, Vector3(1.97 * side, 0.39, 0.35)))
+		for j in 10:
+			hut.add_child(MeshFactory.box(Vector3(0.12, 0.31, 2.34), paint.lightened(0.018 * (j % 3)), Vector3(side * 2.0, 0.27 + j * 0.31, 1.49), Vector3(0, 0, -side * 0.08)))
+		var angle := Vector3(0, 0, -side * pitch)
+		var span := 2.38 / cos(pitch)
+		hut.add_child(MeshFactory.box(Vector3(span, 0.14, 3.88), roof, Vector3(side * 1.18, (3.15 + ridge) * 0.5, 1.17), angle))
+		hut.add_child(MeshFactory.box(Vector3(span, 0.15, 0.12), cream, Vector3(side * 1.18, (3.15 + ridge) * 0.5, -0.78), angle))
+		for rib in 4:
+			hut.add_child(MeshFactory.box(Vector3(span, 0.18, 0.048), roof.lightened(0.1), Vector3(side * 1.18, (3.15 + ridge) * 0.5, -0.6 + rib * 1.14), angle))
+		hut.add_child(MeshFactory.box(Vector3(0.12, 0.99, 0.12), beams, Vector3(side * 1.65, 2.44, 0.34), Vector3(0, 0, side * 0.77)))
+		# Shutter panels, folded open.
+		hut.add_child(MeshFactory.box(Vector3(0.45, 1.52, 0.087), paint, Vector3(side * 1.63, 1.95, 0.34)))
+		for j in 6:
+			hut.add_child(MeshFactory.box(Vector3(0.384, 0.095, 0.055), paint.lightened(0.08), Vector3(side * 1.63, 1.39 + j * 0.218, 0.291), Vector3(0.32, 0, 0)))
+	# Graduated gable boards close the triangular end of the roof.
+	for j in 8:
+		var rise := (ridge - 3.15) / 8.0
+		hut.add_child(MeshFactory.box(Vector3(4.62 * (1.0 - j / 8.0), rise + 0.006, 0.12), paint.lightened(0.016 * (j % 3)), Vector3(0, 3.15 + (j + 0.5) * rise, -0.58)))
+	hut.add_child(MeshFactory.box(Vector3(4.43, 0.44, 0.19), beams, Vector3(0, 2.99, -0.57)))
+	_plaque(hut, Vector3(0, 3.055, -0.723), title, 3.81, 0.563, cream, 74)
+	for j in 13:
+		var fabric := accent.darkened(0.15) if j % 2 == 0 else cream
+		hut.add_child(MeshFactory.box(Vector3(0.321, 0.055, 0.86), fabric, Vector3((j - 6) * 0.32, 2.723, -0.38), Vector3(-0.18, 0, 0)))
+		hut.add_child(MeshFactory.box(Vector3(0.32, 0.165, 0.052), fabric, Vector3((j - 6) * 0.32, 2.58, -0.8)))
+	hut.add_child(MeshFactory.box(Vector3(3.74, 0.085, 0.42), wood, Vector3(0, 1.57, 2.29)))
+	for i in 4:
+		var bottle := MeshFactory.loft([[0, 0.078, 0.078], [0.23, 0.078, 0.078], [0.27, 0.039, 0.039], [0.36, 0.039, 0.039]], paint.lightened(0.07 * i), Vector3(-1.22 + i * 0.216, 1.62, 2.26), Vector3.ZERO, 8)
+		hut.add_child(bottle)
+	# A weather pennant on the hall, a stovepipe over the tool shop.
+	if kind in ["crew", "shop"]:
+		var height := 1.9 if kind == "crew" else 1.26
+		var rad := 0.038 if kind == "crew" else 0.139
+		hut.add_child(MeshFactory.cylinder(rad, height, beams, Vector3(1.2, ridge - 0.38 + height * 0.49, 2.12)))
+		if kind == "crew":
+			hut.add_child(MeshFactory.box(Vector3(0.88, 0.397, 0.032), roof.lightened(0.11), Vector3(1.63, ridge + 1.22, 2.12), Vector3(0, -0.13, -0.085)))
+		else:
+			hut.add_child(MeshFactory.cylinder(0.194, 0.087, roof, Vector3(1.2, ridge + 0.85, 2.12)))
+	if kind == "crew":
+		var clerk := Figures.person("coordinator", 1)
+		clerk.position = Vector3(-0.9, 0.23, 1.9)
+		hut.add_child(clerk)
+	# the goods on the counter: look at one to read its tag, click to buy (at dawn)
+	Counter.stock(hut, kind, refs)
+	lamp(hut, Vector3(0.85, 2.65, 1.43), Color(1, 0.82, 0.55), 1.35, 4.3)
 	var st := Station.new().setup(kind, 0, 2.6, tip, Vector3(4, 3, 3))
+	st.collision_layer = 0          # the counter items are what you point at
 	st.position = pos
 	root.add_child(st)
 	refs.stations.append(st)
-	root.add_child(MeshFactory.cylinder(1.2, 0.03, wood.darkened(0.1), pos + Vector3(0, 0.02, -0.6)))
 
 ## Gentle forever-bob + spin so landmarks feel alive. Node must already be in the tree.
 static func _bob(n: Node3D, amp: float, period: float) -> void:

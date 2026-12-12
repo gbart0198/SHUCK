@@ -31,7 +31,12 @@ var meat_count := 0
 var meat_value := 0.0        # base value of carried meat (multipliers apply on sell)
 var shuck_hp := 0.0          # remaining hp of the oyster on the bench (0 = none started)
 var shuck_zone := -1
-var perfect_streak := 0       # consecutive PERFECT stabs (session only, not saved)
+var perfect_streak := 0
+var rally_left := 0.0
+var hand_delivered := 0
+var haul_floor := 0.0
+var final_report := {}
+var table_forfeit := 0.0  # open bets are surrendered if the session closes
 
 ## Each beach has its own crew outpost: a Dock Bin and a Meat Crate (arrays indexed by zone).
 var bins: Array = []
@@ -154,6 +159,8 @@ func cash_mult() -> float:
 
 func crew_mult() -> float:
 	var m := 1.0 + float(owned("coordinator")) * Catalog.COORDINATOR_BOOST
+	if rally_left > 0.0:
+		m *= Catalog.RALLY_MULT
 	if event_id == "crew_coffee":
 		m *= 3.0
 	return m
@@ -329,7 +336,7 @@ func zone_value(zone_i: int) -> float:
 
 ## What it costs to make a payable hazard (strike, rust) go away at dawn.
 func hazard_fix_cost(h: Dictionary) -> float:
-	return maxf(25.0, floor(Catalog.debt(day) * Catalog.HAZARD_PAY))
+	return maxf(25.0, floor(maxf(Catalog.debt(day), haul_floor) * Catalog.HAZARD_PAY))
 
 func hazard_payable(h: Dictionary) -> bool:
 	return str(h.id) in ["strike", "rust"] and not bool(h.get("paid", false))
@@ -350,7 +357,7 @@ func pay_hazard(i: int) -> bool:
 ## Roll today's trouble (called at dawn). Only picks trouble that can actually bite.
 func roll_hazards() -> void:
 	hazards.clear()
-	if rng.randf() >= Catalog.hazard_chance(day):
+	if (zones_unlocked == 1 and crew.is_empty()) or rng.randf() >= Catalog.hazard_chance(day):
 		return
 	var count := 1
 	while count < Catalog.hazard_max(day) and rng.randf() < 0.4:
@@ -371,7 +378,9 @@ func _pick_hazard() -> Dictionary:
 	var robots := owned("rakebot") + owned("shuckbot") + owned("selldrone") > 0
 	for h in Catalog.HAZARDS:
 		var id := str(h.id)
-		if id == "tide" and zones_unlocked < 2:
+		if id in ["redtide", "tide"] and zones_unlocked < 2:
+			continue
+		if id == "wedding" and (day < 5 or (zones_unlocked < 2 and day < 8)):
 			continue
 		if id == "strike" and humans.is_empty():
 			continue
@@ -501,6 +510,9 @@ func shuck_hit(perfect := false) -> Dictionary:
 	var before := streak_batch()
 	perfect_streak = perfect_streak + 1 if perfect else 0
 	stats["best_streak"] = maxi(int(stats.get("best_streak", 0)), perfect_streak)
+	if phase == "work" and not crew.is_empty() and perfect and perfect_streak % Catalog.RALLY_STREAK == 0:
+		rally_left = Catalog.RALLY_SECONDS
+		out["rally"] = true
 	out.streak = perfect_streak
 	out.batch = streak_batch()
 	out.tier_up = streak_batch() > before
@@ -551,6 +563,10 @@ func shuck_progress() -> float:
 		return 0.0
 	return 1.0 - clampf(shuck_hp / shuck_hp_max(shuck_zone), 0.0, 1.0)
 
+## Daily dock order: only hand-shucked meat counts; a PERFECT fills it twice as fast.
+func order_tip() -> float:
+	return floor(debt_due() * Catalog.ORDER_SHARE)
+
 ## Sell pad: carried meat + everything in every beach's Meat Crate.
 func sell() -> float:
 	var base := meat_value + _sum(crate_values)
@@ -558,6 +574,12 @@ func sell() -> float:
 		return 0.0
 	var earned := base * cash_mult()
 	day_hand += meat_value * cash_mult()
+	if phase == "work" and hand_delivered < Catalog.ORDER_SIZE:
+		hand_delivered = mini(Catalog.ORDER_SIZE, hand_delivered + meat_count)
+		if hand_delivered == Catalog.ORDER_SIZE:
+			earned += order_tip()
+			day_hand += order_tip()
+			stats["orders"] = int(stats.get("orders", 0)) + 1
 	day_crew += _sum(crate_values) * cash_mult()
 	stats["sold"] = int(stats.get("sold", 0)) + meat_count + int(crate_total())
 	meat_value = 0.0
@@ -586,6 +608,9 @@ func deposit_bin(zone_i := 0) -> int:
 		bin_values[zone_i] = float(bin_values[zone_i]) + float(n) * zone_value(z)
 		room -= n
 		moved += n
+	if shuck_zone >= 0 and not bag.has(str(shuck_zone)):
+		shuck_zone = -1
+		shuck_hp = 0.0
 	if moved > 0:
 		stats["deposited"] = int(stats.get("deposited", 0)) + moved
 	return moved
@@ -641,6 +666,12 @@ func train(id: String) -> bool:
 
 func hire_cost(id: String) -> float:
 	return Catalog.crew_cost(id, owned(id))
+
+func batch_hire_cost(id: String, count: int) -> float:
+	var cost := 0.0
+	for i in count:
+		cost += Catalog.crew_cost(id, owned(id) + i)
+	return cost
 
 func can_hire(id: String) -> bool:
 	if not shop_open():
@@ -726,9 +757,16 @@ func _reset_run() -> void:
 	phase = "prep"
 	day_left = Catalog.DAY_SECONDS
 	loan_left = Catalog.LOAN_TOTAL
+	hand_delivered = 0
 	day_hand = 0.0
 	day_crew = 0.0
 	day_stolen = 0.0
+	day_gamble = 0.0
+	table_forfeit = 0.0
+	haul_floor = 0.0
+	final_report = {}
+	rally_left = 0.0
+	event_timer = Catalog.EVENT_INTERVAL * 0.6
 	hazards = []
 	alloc = {}
 	perfect_streak = 0
@@ -746,7 +784,7 @@ func new_run() -> bool:
 # ================================================================ the day
 ## Tonight's payment: the day's installment (bigger on a wedding day), never more than the loan left.
 func debt_due() -> float:
-	var d := Catalog.debt(day)
+	var d := maxf(Catalog.debt(day), haul_floor)
 	if has_hazard("wedding"):
 		d = floor(d * Catalog.WEDDING_MULT)
 	return minf(d, loan_left)
@@ -761,6 +799,7 @@ func start_day() -> bool:
 		return false
 	phase = "work"
 	day_left = Catalog.DAY_SECONDS
+	hand_delivered = 0
 	day_hand = 0.0
 	day_crew = 0.0
 	day_stolen = 0.0
@@ -776,10 +815,11 @@ func gamble_haul() -> float:
 func gamble_max() -> float:
 	if phase != "work":
 		return 0.0
-	return floor(maxf(0.0, minf(cash, gamble_haul())))
+	return floor(maxf(0.0, minf(cash, gamble_haul() + minf(day_gamble, 0.0))))
 
 ## A round at the table settled: + you won, - you lost.
 func gamble_settle(delta: float) -> void:
+	table_forfeit = 0.0
 	cash = maxf(0.0, cash + delta)
 	day_gamble += delta
 	stats["gambles"] = int(stats.get("gambles", 0)) + 1
@@ -814,6 +854,7 @@ func pay_loan(amount: float) -> float:
 	if loan_left <= 0.5:
 		loan_left = 0.0
 		_win()
+		final_report = {"day": day, "won": true, "payoff": true, "bank_before": cash + p, "due": p, "bank_after": cash, "loan_left": 0.0}
 	return p
 
 func _win() -> void:
@@ -836,6 +877,7 @@ func end_day() -> Dictionary:
 			_win()
 			rep.won = true
 		else:
+			haul_floor = maxf(haul_floor, floor((day_hand + day_crew) * Catalog.SHARK_SHARE))
 			day += 1
 			phase = "prep"
 			roll_hazards()
@@ -845,9 +887,12 @@ func end_day() -> Dictionary:
 		rep.over = true
 	day_left = Catalog.DAY_SECONDS
 	perfect_streak = 0
+	rally_left = 0.0
 	rep.bank_after = cash
 	rep.loan_left = loan_left
 	rep.next_due = debt_due()
+	if phase in ["over", "won"]:
+		final_report = rep.duplicate(true)
 	return rep
 
 # ================================================================ pets
@@ -932,6 +977,7 @@ func tick(dt: float, run_events := true) -> Dictionary:
 	var gulls := phase == "work" and has_hazard("gulls")
 	var cap := storage_capacity()
 	var asg := assignment()
+	var crew_shucked := 0.0
 	for z in zones_unlocked:
 		var value := zone_value(z)
 		# catch
@@ -952,12 +998,7 @@ func tick(dt: float, run_events := true) -> Dictionary:
 				bin_values[z] = 0.0
 			crates[z] = float(crates[z]) + s
 			crate_values[z] = float(crate_values[z]) + moved_value
-			pearl_frac += s * 0.002 * (5.0 if event_id == "pearl_storm" else 1.0)
-			if pearl_frac >= 1.0:
-				var whole := int(floor(pearl_frac))
-				pearls += whole
-				pearl_frac -= float(whole)
-				stats["pearls"] = int(stats.get("pearls", 0)) + whole
+			crew_shucked += s
 		# sell
 		var sl := minf(role_rate("sell", z, asg) * dt, float(crates[z]))
 		if sl > 0.0 and float(crates[z]) > 0.0:
@@ -974,6 +1015,14 @@ func tick(dt: float, run_events := true) -> Dictionary:
 			day_stolen += float(crate_values[z]) * k
 			crates[z] = float(crates[z]) * (1.0 - k)
 			crate_values[z] = float(crate_values[z]) * (1.0 - k)
+	# Limit automated pearls to one every six seconds across the entire coast.
+	pearl_frac += minf(crew_shucked * 0.002, dt / 6.0) * (5.0 if event_id == "pearl_storm" else 1.0)
+	var whole := floori(pearl_frac)
+	if whole > 0:
+		pearls += whole
+		pearl_frac -= whole
+		stats["pearls"] = int(stats.get("pearls", 0)) + whole
+	rally_left = maxf(0.0, rally_left - dt)
 	# events
 	if run_events:
 		if event_left > 0.0:
@@ -986,7 +1035,7 @@ func tick(dt: float, run_events := true) -> Dictionary:
 			event_timer -= dt
 			if event_timer <= 0.0:
 				var e: Dictionary = Catalog.EVENTS[rng.randi() % Catalog.EVENTS.size()]
-				start_event(str(e.id))
+				start_event("frenzy" if e.id == "crew_coffee" and crew.is_empty() else str(e.id))
 				out.event_started = event_id
 	return out
 
@@ -998,18 +1047,6 @@ func start_event(id: String) -> void:
 			event_timer = Catalog.EVENT_INTERVAL * rng.randf_range(0.8, 1.3)
 			return
 
-## Crew keeps working while the game is closed, at half speed, for up to 8 hours.
-func offline(seconds: float) -> float:
-	seconds = clampf(seconds, 0.0, 8.0 * 3600.0) * 0.5
-	var before := cash
-	var step := 5.0
-	var t := 0.0
-	while t < seconds:
-		var d := minf(step, seconds - t)
-		tick(d, false)
-		t += d
-	return cash - before
-
 # ================================================================ guidance
 ## The "next goal" line on the HUD: always one concrete thing to do.
 func next_goal() -> String:
@@ -1018,7 +1055,11 @@ func next_goal() -> String:
 	if phase == "work" and debt_short() > 0.0 and int(stats.get("sold", 0)) > 0:
 		return "Make %s more before nightfall or the shark breaks your knees" % Num.cash(debt_short())
 	if phase == "work" and int(stats.get("sold", 0)) > 0 and debt_short() <= 0.0 and day_left > 20.0:
-		return "Tonight's payment is covered. Everything else you make is yours to spend at dawn."
+		if zones_unlocked < Catalog.ZONES.size():
+			var gate := zone_cost(zones_unlocked)
+			var beach := str(Catalog.zone(zones_unlocked).name)
+			return "Open %s at dawn in BEACHES." % beach if cash >= debt_due() + gate else "Save %s more for %s after tonight’s cut." % [Num.cash(debt_due() + gate - cash), beach]
+		return "Bank %s to clear the loan at dawn." % Num.cash(loan_left)
 	if int(stats.get("caught", 0)) == 0:
 		return "Click the oysters on the beach to rake them up!"
 	if int(stats.get("shucked", 0)) == 0:
@@ -1058,7 +1099,10 @@ func next_goal() -> String:
 # ================================================================ save
 func to_dict() -> Dictionary:
 	return {
-		"version": SAVE_VERSION,
+		"version": SAVE_VERSION, "rng_state": str(rng.state), "final_report": final_report,
+		"event_id": event_id, "event_left": event_left, "event_timer": event_timer,
+		"shuck_zone": shuck_zone, "shuck_hp": shuck_hp, "perfect_streak": perfect_streak,
+		"day_stolen": day_stolen, "hand_delivered": hand_delivered, "haul_floor": haul_floor, "rally_left": rally_left, "table_forfeit": table_forfeit,
 		"cash": cash, "lifetime": lifetime, "total_earned": total_earned,
 		"pearls": pearls, "pearl_frac": pearl_frac, "shells": shells,
 		"upgrades": upgrades.duplicate(), "zones_unlocked": zones_unlocked,
@@ -1116,6 +1160,21 @@ static func from_dict(d: Dictionary) -> Empire:
 	e.day_hand = float(d.get("day_hand", 0.0))
 	e.day_crew = float(d.get("day_crew", 0.0))
 	e.day_gamble = float(d.get("day_gamble", 0.0))
+	if d.has("rng_state"):
+		e.rng.state = int(str(d.rng_state))
+	e.event_id = str(d.get("event_id", ""))
+	e.event_left = float(d.get("event_left", 0.0))
+	e.event_timer = float(d.get("event_timer", e.event_timer))
+	e.shuck_zone = int(d.get("shuck_zone", -1))
+	e.shuck_hp = float(d.get("shuck_hp", 0.0))
+	e.perfect_streak = int(d.get("perfect_streak", 0))
+	e.rally_left = float(d.get("rally_left", 0.0))
+	e.haul_floor = float(d.get("haul_floor", 0.0))
+	e.hand_delivered = int(d.get("hand_delivered", 0))
+	e.day_stolen = float(d.get("day_stolen", 0.0))
+	e.final_report = d.get("final_report", {})
+	if e.phase == "work" and float(d.get("table_forfeit", 0.0)) < 0.0:
+		e.gamble_settle(float(d.table_forfeit))
 	e.best_day = int(d.get("best_day", 0))
 	e.runs = maxi(1, int(d.get("runs", 1)))
 	e.wins = int(d.get("wins", 0))

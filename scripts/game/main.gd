@@ -20,27 +20,31 @@ var dawn_layer: CanvasLayer
 var dawn: DawnScreen
 var gamble: GambleUI
 var _tick_s := -1
+var _dawn_day := -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().auto_accept_quit = false
 	_build()
 	Game.zone_unlocked.connect(_open_gate)
 	Game.reshelled.connect(func() -> void:
 		# A Re-Shell rebuilds the world from scratch: gates come back, crew go home.
-		await get_tree().create_timer(1.2).timeout
+		_close_dawn()
+		await get_tree().process_frame
 		await _rebuild()
 		open_prep())
 	Game.day_started.connect(_on_day_started)
 	Game.day_ended.connect(show_report)
 	Game.day_ending.connect(_forfeit_at_nightfall)
 	Game.run_reset.connect(_on_run_reset)
-	var args := OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args() if OS.is_debug_build() else PackedStringArray()
+	if "--pad" in args:
+		Settings.pad_active = true
+		Settings.bindings_changed.emit()
 	if not Game.in_session:
 		_enter_title()
 		await _maybe_shot(args)
 		return
-	if Game.offline_earned > 0.0 and not "--integration" in args:
-		hud.show_offline(Game.offline_earned, Game.offline_seconds)
 	if "--integration" in args:
 		await get_tree().process_frame
 		open_prep()
@@ -55,6 +59,14 @@ func _ready() -> void:
 	# dev sessions skip dawn unless asked (--dawn); a real session opens on the dawn menu
 	if "--dawn" in args or Game.save_enabled:
 		_enter_phase()
+		if "--walk" in args:
+			await get_tree().process_frame
+			walk_dock()
+			for a in args:
+				if a.begins_with("--stall="):
+					for s in get_tree().get_nodes_in_group("stations"):
+						if (s as Station).kind == a.split("=", true, 1)[1]:
+							avatar.step_up(s as Station)
 	else:
 		Game.start_day()
 	if "--report" in args:
@@ -98,6 +110,8 @@ func _maybe_shot(args: PackedStringArray) -> void:
 		if a.begins_with("--shot="):
 			shot = a.split("=", true, 1)[1]
 	if shot != "":
+		if "--store" in args:
+			get_window().size = Vector2i(1920, 1080)
 		var delay := 3.0
 		for a in args:
 			if a.begins_with("--shot-delay="):
@@ -109,10 +123,19 @@ func _maybe_shot(args: PackedStringArray) -> void:
 				avatar.meter_t = 0.5 / 1.35
 				avatar.act()
 				await get_tree().create_timer(0.12, true).timeout
+		if "--nohud" in args and hud != null:
+			hud.visible = false
+		if "--notice" in args and Game.in_session:
+			Game.banner.emit("ORDER FILLED", "The kitchen tipped you $739", UiKit.GOLD)
+			await get_tree().create_timer(0.6, true).timeout
+		if "--ledger" in args and Game.in_session:
+			Input.action_press("ledger")
+			await get_tree().create_timer(0.7, true).timeout
 		var img := get_viewport().get_texture().get_image()
+		print("Frame ", img.get_size())
 		img.save_png(shot)
 		print("SHUCK screenshot: ", shot)
-		get_tree().quit()
+		_quit()
 
 func _build() -> void:
 	world = Node3D.new()
@@ -130,7 +153,13 @@ func _build() -> void:
 	avatar.world = world
 	world.add_child(avatar)
 	avatar.global_position = WorldBuilder.zone_spawn(0)
+	avatar.look_at_dir(-0.14, -0.19)
 	avatar.menu_requested.connect(open_menu)
+	avatar.counter_changed.connect(func(kind: String) -> void:
+		hud.minimal(kind != ""))
+	avatar.leave_table.connect(func() -> void:
+		if gamble != null and is_instance_valid(gamble):
+			gamble.leave())
 	ui = CanvasLayer.new()
 	ui.layer = 10
 	ui.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -144,6 +173,9 @@ func _rebuild() -> void:
 	if gamble != null and is_instance_valid(gamble):
 		gamble.queue_free()
 	gamble = null
+	Counter.table = null
+	if avatar != null and is_instance_valid(avatar):
+		avatar.seated = false
 	_close_dawn()
 	for n in [world, ui]:
 		if n != null and is_instance_valid(n):
@@ -155,10 +187,29 @@ func _process(dt: float) -> void:
 	if title != null:
 		# title screen: drift the camera slowly along the coast
 		title_t += dt
-		avatar.look_at_dir(-0.75 + sin(title_t * 0.06) * 0.35, -0.07 + sin(title_t * 0.045) * 0.03)
+		avatar.look_at_dir(0.53 + sin(title_t * 0.06) * 0.12, -0.10 + sin(title_t * 0.045) * 0.025)
 	if avatar != null and is_instance_valid(avatar) and not get_tree().paused:
 		WorldBuilder.blend_atmosphere(refs, avatar.global_position.x, dt, _night())
 	_clock_ticks()
+	if title == null and Game.empire.phase == "prep" and dawn == null and pause_menu == null and report == null and avatar.input_enabled and Input.is_action_just_pressed("ledger"):
+		open_prep()
+	if gamble != null and is_instance_valid(gamble):
+		(refs.gamble as GambleTable).set_stake(gamble.bet, gamble.game.busy, _table_note())
+
+## What the felt says about the hand in play (Gus only grunts).
+func _table_note() -> String:
+	var g := gamble.game
+	if g is BlackjackGame:
+		var bj := g as BlackjackGame
+		if bj.busy and bj.player.size() > 0:
+			return "You %d  ·  Gus %d" % [BlackjackGame.hand_value(bj.player), BlackjackGame.card_value(int(bj.dealer[0]))]
+	elif g is CrapsGame and (g as CrapsGame).point > 0:
+		return "Point %d" % (g as CrapsGame).point
+	elif g is WarGame and (g as WarGame).tied:
+		return "Tie! Go to war, or surrender?"
+	if gamble.animating:
+		return ""
+	return gamble.msg_lbl.text
 
 ## How far into the night we are (0 = dawn light, 1 = full dark): the day starts in the game's usual
 ## dusky light and sinks into night over its last half.
@@ -189,8 +240,8 @@ func _enter_phase() -> void:
 		"prep":
 			open_prep()
 		"over", "won":
-			# the shark came while you were away: the run is gone
-			Game.new_run()
+			var e := Game.empire
+			show_report(e.final_report if not e.final_report.is_empty() else {"won": e.phase == "won", "over": e.phase == "over", "day": e.day, "bank_before": e.cash, "due": e.debt_due()})
 		_:
 			pass
 
@@ -204,15 +255,20 @@ func open_gamble() -> void:
 	var gt: GambleTable = refs.get("gamble", null)
 	if gt == null or Game.empire.phase != "work" or gamble != null:
 		return
-	avatar.set_input(false)
 	avatar.global_position = gt.stand_point() + Vector3(0, 0.5, 0)
-	avatar.look_at_dir(PI, -0.36)
+	avatar.look_at_dir(PI, -0.42)
+	avatar.velocity = Vector3.ZERO
+	avatar.seated = true
 	avatar.hands.layer.visible = false
 	hud.minimal(true)
+	# GambleUI keeps the rules and the bets; you play by picking things off the felt.
 	gamble = GambleUI.new()
 	gamble.table = gt
+	gamble.visible = false
 	ui.add_child(gamble)
 	gamble.left.connect(close_gamble)
+	Counter.table = gamble
+	avatar.set_input(true)
 
 func close_gamble() -> void:
 	if gamble != null and is_instance_valid(gamble):
@@ -221,7 +277,9 @@ func close_gamble() -> void:
 			return
 		gamble.queue_free()
 	gamble = null
+	Counter.table = null
 	if avatar != null and is_instance_valid(avatar):
+		avatar.seated = false
 		avatar.hands.layer.visible = title == null
 		if pause_menu == null and report == null and dawn == null and menu == null:
 			avatar.set_input(true)
@@ -241,10 +299,25 @@ func open_prep() -> void:
 	add_child(dawn_layer)
 	dawn = DawnScreen.new()
 	dawn_layer.add_child(dawn)
+	avatar.hands.layer.visible = false
 	dawn.start_day.connect(func() -> void: Game.start_day())
+	dawn.walk.connect(walk_dock)
+	if _dawn_day != Game.empire.day:
+		_dawn_day = Game.empire.day
+		# each morning starts in front of the stalls
+		avatar.global_position = Vector3(22.0, 0.5, 14.6)
+		avatar.velocity = Vector3.ZERO
+		avatar.look_at_dir(PI, -0.08)
 	if hud != null:
 		hud.visible = false
 	avatar.set_input(false)
+
+## Leave the IOU on the clipboard and walk the stalls; the clock waits until you start the day.
+func walk_dock() -> void:
+	_close_dawn()
+	avatar.hands.layer.visible = true
+	if pause_menu == null and report == null:
+		avatar.set_input(true)
 
 func _close_dawn() -> void:
 	if dawn_layer != null and is_instance_valid(dawn_layer):
@@ -255,13 +328,19 @@ func _close_dawn() -> void:
 		hud.visible = true
 
 func _on_day_started() -> void:
+	avatar.step_back()
 	close_menu(true)
 	_close_dawn()
+	avatar.hands.layer.visible = true
 	if pause_menu == null and report == null:
 		avatar.set_input(true)
 
 ## Nightfall: the tally screen over everything. Continue → dawn (or a fresh run).
 func show_report(rep: Dictionary) -> void:
+	avatar.step_back()
+	_close_dawn()
+	hud.visible = false
+	avatar.hands.layer.visible = false
 	close_menu(true)
 	if gamble != null:
 		gamble.game = null
@@ -301,13 +380,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			gamble.leave()
 			get_viewport().set_input_as_handled()
 			return
+		if avatar.counter != "":
+			avatar.step_back()
+			get_viewport().set_input_as_handled()
+			return
 		if menu != null and is_instance_valid(menu):
 			close_menu()
 		else:
 			open_pause()
 		get_viewport().set_input_as_handled()
 
+var closing := false
+
+func _quit() -> void:
+	if closing:
+		return
+	closing = true
+	get_tree().paused = true
+	Sfx.stop_all()
+	# Let the audio mixer retire the looping voices before the streams are freed.
+	await get_tree().create_timer(0.12, true).timeout
+	get_tree().quit()
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit.call_deferred()
 	# Alt-tabbing away does NOT pause: it's an idle game, the crew keep earning while you're gone.
 	# We just let go of the mouse and drop any held click; clicking back in retakes control.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and avatar != null and is_instance_valid(avatar):
@@ -333,12 +430,13 @@ func _remove_gate(i: int, animate: bool) -> void:
 	tw.tween_callback(g.queue_free)
 
 func open_menu(tab: String) -> void:
+	if tab not in ["map", "gamble"]:
+		return
 	if pause_menu != null or report != null or dawn != null or gamble != null:
 		return
 	if tab == "gamble":
 		open_gamble()
 		return
-	hud.tutorial.notify("menu_" + tab)
 	if menu != null and is_instance_valid(menu):
 		menu.show_tab(tab)
 		return
@@ -378,16 +476,13 @@ func _open_pause_now() -> void:
 	add_child(pause_layer)
 	pause_menu = PauseMenu.new()
 	pause_layer.add_child(pause_menu)
-	if hud != null:
-		hud.tutorial.notify("pause")
-		hud._process(0.0)
 	get_tree().paused = true
 	avatar.set_input(false)
 	pause_menu.resumed.connect(close_pause)
 	pause_menu.quit_requested.connect(func() -> void:
 		Game.write_save()
 		Settings.save()
-		get_tree().quit())
+		_quit())
 	pause_menu.main_menu_requested.connect(func() -> void:
 		menu = null
 		Game.end_session()
@@ -414,7 +509,7 @@ func _enter_title() -> void:
 	avatar.set_input(false)
 	avatar.capture_mouse(false)
 	avatar.hands.layer.visible = false
-	avatar.global_position = Vector3(7.0, 0.5, 9.5)
+	avatar.global_position = Vector3(12.0, 0.5, 1.9)
 	var layer := CanvasLayer.new()
 	layer.layer = 30
 	add_child(layer)
@@ -425,7 +520,9 @@ func _enter_title() -> void:
 		get_tree().call_deferred("reload_current_scene"))
 	title.quit_requested.connect(func() -> void:
 		Settings.save()
-		get_tree().quit())
+		_quit())
+	if not OS.is_debug_build():
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--title-page="):
 			title.show_page(a.split("=", true, 1)[1])
@@ -434,6 +531,9 @@ func _enter_title() -> void:
 func _demo_state() -> void:
 	var e := Game.empire
 	e.cash = 185000.0
+	e.stats["sold"] = 6800
+	e.stats["caught"] = 940
+	e.stats["shucked"] = 910
 	e.day = 9
 	e.loan_left = Catalog.LOAN_TOTAL - 260000.0
 	e.hazards = [{"id": "tide", "zone": 1, "crew": "", "paid": false}, {"id": "strike", "zone": -1, "crew": "shucker", "paid": false}]

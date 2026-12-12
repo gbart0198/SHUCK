@@ -1,12 +1,11 @@
 extends Control
 class_name GambleUI
 ## Sitting at Old Gus's table. A strip along the bottom (the table stays in view above it): pick a
-## game, pick a bet (up to all of today's haul), play. Each action animates on the GambleTable,
-## then the round settles through Game.gamble_settle. Leaving mid-round forfeits (GambleGame.forfeit).
+## game, pick a bet (up to all of today's haul), play. Wagers settle before the table animation. Leaving mid-round forfeits (GambleGame.forfeit).
 
 signal left
 
-const SHARES := [[0.1, "10%"], [0.25, "25%"], [0.5, "HALF"], [1.0, "ALL IN"]]
+const SHARES := [[0.1, "10%"], [0.25, "25%"], [0.5, "Half"], [1.0, "All in"]]
 
 var table: GambleTable
 var game: GambleGame
@@ -33,17 +32,18 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiKit.theme()
-	var p := UiKit.panel(Color(UiKit.PANEL, 0.94), UiKit.ROPE)
-	p.custom_minimum_size = Vector2(900, 0)
-	UiKit.anchor(p, Control.PRESET_CENTER_BOTTOM, Vector2(-450, -20))
+	var p := UiKit.panel()
+	p.custom_minimum_size = Vector2(976, 0)
+	UiKit.anchor(p, Control.PRESET_CENTER_BOTTOM, Vector2(-488, -24))
 	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(p)
-	var v := UiKit.vbox(8)
+	var v := UiKit.vbox(7)
 	p.add_child(v)
 	var head := UiKit.hbox(10)
 	v.add_child(head)
-	head.add_child(UiKit.tag(Gamble.NAME.to_upper(), UiKit.GOLD, 16))
-	quip_lbl = UiKit.label("", 17, UiKit.CREAM)
+	head.add_child(UiKit.title(Gamble.NAME, 30, UiKit.CREAM))
+	head.add_child(UiKit.rule(Color(UiKit.SAND, 0.4), 1, 26))
+	quip_lbl = UiKit.note("", 30, UiKit.SAND)
 	quip_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.add_child(quip_lbl)
@@ -54,21 +54,21 @@ func _ready() -> void:
 	v.add_child(game_row)
 	for g in Gamble.GAMES:
 		var gid: String = g[0]
-		var b := UiKit.button(g[1], func() -> void: pick_game(gid), 17, UiKit.BLUE)
+		var b := UiKit.button(str(g[1]).capitalize(), func() -> void: pick_game(gid), 17, UiKit.BLUE)
 		b.custom_minimum_size = Vector2(170, 42)
 		game_row.add_child(b)
 		game_buttons[gid] = b
-	rules_lbl = UiKit.label("", 14, UiKit.MUTED)
+	rules_lbl = UiKit.note("", 23, UiKit.MUTED)
 	rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(rules_lbl)
-	v.add_child(UiKit.wave(UiKit.BORDER, 8))
+	v.add_child(UiKit.rule(Color("3f5858")))
 	var bet_row := UiKit.hbox(10)
 	v.add_child(bet_row)
 	var bv := UiKit.vbox(0)
-	bv.custom_minimum_size = Vector2(230, 0)
+	bv.custom_minimum_size = Vector2(166, 0)
 	bet_row.add_child(bv)
-	bv.add_child(UiKit.tag("YOUR BET", UiKit.SAND, 12))
-	bet_lbl = UiKit.title("", 34, UiKit.GOLD)
+	bv.add_child(UiKit.tag("YOUR BET", UiKit.SAND, 14))
+	bet_lbl = UiKit.title("", 40, UiKit.GOLD)
 	bv.add_child(bet_lbl)
 	share_row = UiKit.hbox(6)
 	share_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -79,7 +79,7 @@ func _ready() -> void:
 		b.custom_minimum_size = Vector2(90, 40)
 		share_row.add_child(b)
 		share_buttons.append(b)
-	max_lbl = UiKit.label("", 13, UiKit.MUTED)
+	max_lbl = UiKit.label("", 16, UiKit.MUTED)
 	max_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	max_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	max_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -91,22 +91,30 @@ func _ready() -> void:
 	var mv := UiKit.vbox(2)
 	mv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(mv)
-	msg_lbl = UiKit.label("", 18, UiKit.CREAM)
+	msg_lbl = UiKit.note("", 28, UiKit.CREAM)
 	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mv.add_child(msg_lbl)
-	tally_lbl = UiKit.label("", 14, UiKit.MUTED)
+	tally_lbl = UiKit.label("", 16, UiKit.MUTED)
 	mv.add_child(tally_lbl)
 	pick_game(game_id)
-	quip_lbl.text = Gamble.quip("greet" if Game.empire.gamble_max() >= 1.0 else "broke")
+	_gus("greet" if Game.empire.gamble_max() >= 1.0 else "broke")
 	Game.changed.connect(_refresh)
 
 func _process(dt: float) -> void:
 	_age += dt
 
-func _unhandled_input(ev: InputEvent) -> void:
-	if ev.is_action_pressed("use") and _age > 0.25:   # not the same E press that sat you down
-		leave()
-		get_viewport().set_input_as_handled()
+func _unhandled_input(_ev: InputEvent) -> void:
+	pass   # leaving is the avatar's use key now (Avatar.leave_table)
+
+## Gus doesn't talk, he grumbles: each reaction is a little old-man noise and a nod.
+const GUS_SOUNDS := {"greet": "gus_hmm", "broke": "gus_bah", "player_won": "gus_hmph", "player_lost": "gus_laugh", "point": "gus_hmm",
+	"tie": "gus_grumble", "bj_turn": "gus_tsk", "push": "gus_hmm", "leave": "gus_bah"}
+
+func _gus(kind: String) -> void:
+	quip_lbl.text = Gamble.quip(kind) if Gamble.QUIPS.has(kind) else ""
+	Sfx.play(str(GUS_SOUNDS.get(kind, "gus_hmm")), -3.0, randf_range(0.93, 1.06))
+	if table:
+		table.mutter()
 
 func pick_game(id: String) -> void:
 	if game != null and game.busy:
@@ -119,7 +127,7 @@ func pick_game(id: String) -> void:
 	msg_lbl.text = ""
 	rules_lbl.text = game.rules()
 	for k in game_buttons.keys():
-		UiKit.paint(game_buttons[k], UiKit.GOLD if k == id else UiKit.BLUE)
+		UiKit.tab_style(game_buttons[k], k == id)
 	_refresh()
 
 func set_share(k: float) -> void:
@@ -139,7 +147,7 @@ func _refresh() -> void:
 	if not game.busy:
 		bet = _bet_now()
 	bet_lbl.text = Num.cash(bet)
-	max_lbl.text = "Today's haul %s  ·  you can bet up to %s" % [Num.cash(e.gamble_haul()), Num.cash(e.gamble_max())]
+	max_lbl.text = "Today’s haul    %s\nAvailable to bet    %s" % [Num.cash(e.gamble_haul()), Num.cash(e.gamble_max())]
 	for i in share_buttons.size():
 		var b := share_buttons[i]
 		b.disabled = game.busy or animating
@@ -149,16 +157,19 @@ func _refresh() -> void:
 	for c in act_row.get_children():
 		act_row.remove_child(c)
 		c.queue_free()
-	var can_raise := e.cash >= bet * 2.0
+	var can_raise := e.gamble_max() >= bet * 2.0
 	for a in game.actions(can_raise):
 		var aid: String = a[0]
-		var b := UiKit.button(a[1], func() -> void: play(aid), 18, UiKit.GREEN if aid != "surrender" else UiKit.RED)
+		var b := UiKit.button(str(a[1]).capitalize(), func() -> void: play(aid), 18, UiKit.GREEN if aid != "surrender" else UiKit.RED)
 		b.custom_minimum_size = Vector2(210, 50)
 		b.disabled = animating or (not game.busy and bet < 1.0)
 		act_row.add_child(b)
-	leave_b.text = "FORFEIT & LEAVE [%s]" % Settings.key("use") if game.busy else "LEAVE TABLE [%s]" % Settings.key("use")
+	var use_icon := Settings.glyph("use") if Settings.pad_active else ""
+	leave_b.icon = load(use_icon) if use_icon != "" else null
+	leave_b.add_theme_constant_override("icon_max_width", 30)
+	leave_b.text = ("Forfeit & leave" if game.busy else "Leave table") + ("" if use_icon != "" else "   [%s]" % Settings.key("use"))
 	var g := e.day_gamble
-	tally_lbl.text = ("At the table today: %s%s" % ["+" if g >= 0.0 else "-", Num.cash(absf(g))]) if absf(g) >= 1.0 else ""
+	tally_lbl.text = ("Table balance   %s%s" % ["+" if g >= 0.0 else "-", Num.cash(absf(g))]) if absf(g) >= 1.0 else ""
 
 ## Press an action button: lock the bet (if this starts a round), play it on the table, then settle.
 func play(action: String) -> void:
@@ -168,7 +179,7 @@ func play(action: String) -> void:
 	if not game.busy:
 		bet = _bet_now()
 		if bet < 1.0:
-			quip_lbl.text = Gamble.quip("broke")
+			_gus("broke")
 			Sfx.play("fail", -10.0)
 			return
 		game.bet = bet
@@ -176,6 +187,12 @@ func play(action: String) -> void:
 	last = res
 	if not bool(res.get("ok", false)):
 		return
+	# Resolve the wager before the animation: even the last roll of the day counts.
+	var delta := float(res.get("delta", 0.0))
+	e.table_forfeit = (-floor(bet * 0.5) if game is WarGame else -bet) if game.busy else 0.0
+	if delta != 0.0:
+		e.gamble_settle(delta)
+	Game.write_save()
 	animating = true
 	_refresh()
 	var wait := 0.3
@@ -186,25 +203,38 @@ func play(action: String) -> void:
 	if not is_inside_tree():
 		return
 	msg_lbl.text = str(res.get("msg", ""))
-	var delta := float(res.get("delta", 0.0))
 	if delta != 0.0:
-		Game.gamble_settle(delta)
+		Sfx.play("money" if delta > 0.0 else "fail", -4.0)
+		Game.changed.emit()
 		if table:
 			table.react(delta > 0.0)
 			Fx.float_text(table.get_parent(), table.global_position + Vector3(0, 1.6, -0.3), ("+" if delta > 0.0 else "-") + Num.cash(absf(delta)), UiKit.GREEN if delta > 0.0 else UiKit.RED, 64, 1.4, 1.4)
-		quip_lbl.text = Gamble.quip("player_won" if delta > 0.0 else "player_lost")
+		_gus("player_won" if delta > 0.0 else "player_lost")
 	else:
 		var r := str(res.get("result", ""))
 		if r == "point":
-			quip_lbl.text = Gamble.quip("point")
+			_gus("point")
 		elif r == "tie":
-			quip_lbl.text = Gamble.quip("tie")
+			_gus("tie")
+		elif r == "turn":
+			_gus("bj_turn")
 		elif bool(res.get("done", false)):
-			quip_lbl.text = "\"Push. Nobody's happy.\""
+			_gus("push")
 	_refresh()
 
 ## Put the result on the table; returns how long to wait before revealing it.
 func _show(res: Dictionary, action: String) -> float:
+	if res.has("bj"):
+		if action == "deal":
+			table.clear_cards()
+			table.clear_dice()
+		var t := 0.0
+		for c in res.get("new", []):
+			var spec: Array = c
+			t = table.deal_card(int(spec[0]), str(spec[1]), int(spec[2]), bool(spec[3]), t * 0.6)
+		if bool(res.get("reveal", false)):
+			t = table.flip_hole(t * 0.6 + 0.1)
+		return t + 0.25
 	if res.has("dice"):
 		return table.roll_dice(res.dice) + 0.2
 	if action == "deal":

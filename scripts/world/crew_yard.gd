@@ -171,7 +171,7 @@ class CrewNpc extends Node3D:
 		robot = bool(Catalog.crew(id).get("robot", false))
 		match id:
 			"deckhand":
-				model = Figures.person(Color(0.62, 0.36, 0.22), Color(0.22, 0.24, 0.26), Color(0.75, 0.62, 0.25), Figures.SKIN, 0.85)
+				model = Figures.person(id, idx)
 				model.get_node("ArmR").add_child(Figures.rake())
 				base_speed = 3.0
 			"rakebot":
@@ -179,13 +179,13 @@ class CrewNpc extends Node3D:
 				model.get_node("ArmR").add_child(Figures.rake(Color(0.3, 0.3, 0.32), Color(0.8, 0.62, 0.3)))
 				base_speed = 4.2
 			"shucker":
-				model = Figures.person(Color(0.82, 0.8, 0.74), Color(0.2, 0.2, 0.22), Color(0, 0, 0, 0), Figures.SKIN, 0.85)
+				model = Figures.person(id, idx)
 				base_speed = 3.0
 			"shuckbot":
 				model = Figures.robot(Color(0.42, 0.46, 0.48), Color(1, 0.6, 0.35))
 				base_speed = 3.4
 			"coordinator":
-				model = Figures.person(Color(0.15, 0.15, 0.2), Color(0.12, 0.12, 0.15), Color(0, 0, 0, 0), Figures.SKIN, 0.9)
+				model = Figures.person(id, idx)
 				model.get_node("ArmL").add_child(MeshFactory.box(Vector3(0.3, 0.4, 0.04), Color(0.7, 0.5, 0.3), Vector3(0, -0.7, -0.15)))
 				base_speed = 2.4
 			"selldrone":
@@ -421,7 +421,11 @@ class CrewNpc extends Node3D:
 	func _process(dt: float) -> void:
 		t += dt
 		var e := Game.empire
-		work_k = clampf(sqrt(e.train_mult(id) * e.crew_mult()), 0.8, 2.4)
+		var rate := e.hazard_mult(id, zone_i)
+		if rate <= 0.0:
+			_anim_idle(dt)
+			return
+		work_k = clampf(sqrt(e.train_mult(id) * e.crew_mult() * rate), 0.5, 2.4)
 		match mode:
 			"walk": _walk(dt)
 			"turn": _turn(dt)

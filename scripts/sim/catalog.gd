@@ -10,7 +10,7 @@ const ZONES: Array[Dictionary] = [
 	{"id": "shallows", "name": "Muddy Shallows", "oyster": "Dock Blue", "value": 2.0, "hp": 4, "gate": 0.0,
 		"sand": Color(0.50, 0.42, 0.32), "water": Color(0.07, 0.18, 0.24), "shell": Color(0.55, 0.6, 0.63), "meat": Color(0.93, 0.88, 0.76), "accent": Color(0.86, 0.47, 0.24),
 		"sky_top": Color(0.1, 0.16, 0.26), "sky_bottom": Color(0.72, 0.46, 0.3), "fog": Color(0.4, 0.36, 0.34), "light": Color(1, 0.78, 0.55), "light_energy": 1.5, "ambient": 0.55, "wood": Color(0.36, 0.25, 0.16)},
-	{"id": "rocky", "name": "Rocky Point", "oyster": "Kumamoto", "value": 8.0, "hp": 8, "gate": 250.0,
+	{"id": "rocky", "name": "Rocky Point", "oyster": "Kumamoto", "value": 8.0, "hp": 8, "gate": 200.0,
 		"sand": Color(0.38, 0.38, 0.36), "water": Color(0.1, 0.2, 0.24), "shell": Color(0.5, 0.46, 0.42), "meat": Color(0.95, 0.86, 0.74), "accent": Color(0.35, 0.55, 0.62),
 		"sky_top": Color(0.14, 0.2, 0.27), "sky_bottom": Color(0.55, 0.55, 0.52), "fog": Color(0.42, 0.45, 0.46), "light": Color(0.95, 0.92, 0.82), "light_energy": 1.1, "ambient": 0.6, "wood": Color(0.3, 0.29, 0.27)},
 	{"id": "kelp", "name": "Kelp Forest", "oyster": "Pacific Gigas", "value": 30.0, "hp": 14, "gate": 3000.0,
@@ -57,21 +57,21 @@ const UPGRADES: Array[Dictionary] = [
 ## A Shucker shucks exactly as fast as a Deckhand rakes (a ShuckBot as fast as a RakeBot), so with
 ## equal training one of each keeps a beach's Dock Bin level instead of piling up.
 const CREW: Array[Dictionary] = [
-	{"id": "deckhand", "name": "Deckhand", "desc": "Rakes oysters into the Dock Bin", "role": "catch", "rate": 0.35, "base": 120.0, "growth": 1.19, "robot": false, "icon": "🧑‍🌾"},
-	{"id": "shucker", "name": "Shucker", "desc": "Shucks oysters from the Dock Bin", "role": "shuck", "rate": 0.35, "base": 180.0, "growth": 1.19, "robot": false, "icon": "🔪"},
+	{"id": "deckhand", "name": "Deckhand", "desc": "Rakes oysters into the Dock Bin", "role": "catch", "rate": 0.35, "base": 120.0, "growth": 1.27, "robot": false, "icon": "🧑‍🌾"},
+	{"id": "shucker", "name": "Shucker", "desc": "Shucks oysters from the Dock Bin", "role": "shuck", "rate": 0.35, "base": 180.0, "growth": 1.27, "robot": false, "icon": "🔪"},
 	{"id": "coordinator", "name": "Coordinator", "desc": "Runs a beach: sells its whole Meat Crate + ALL crew +50% speed. One per beach", "role": "sell", "rate": 6.0, "base": 6000.0, "growth": 3.5, "slots": 1, "slots_step": 0, "robot": false, "icon": "📋"},
-	{"id": "rakebot", "name": "RakeBot", "desc": "Robot. Rakes like twenty deckhands", "role": "catch", "rate": 8.0, "base": 1000000.0, "growth": 1.22, "robot": true, "icon": "🤖"},
-	{"id": "shuckbot", "name": "ShuckBot 3000", "desc": "Robot. Never nicks a thumb", "role": "shuck", "rate": 8.0, "base": 1300000.0, "growth": 1.22, "robot": true, "icon": "🦾"},
-	{"id": "selldrone", "name": "Sell Drone", "desc": "Robot. Flies meat to market", "role": "sell", "rate": 15.0, "base": 4000000.0, "growth": 1.22, "robot": true, "icon": "🛸"},
+	{"id": "rakebot", "name": "RakeBot", "desc": "Robot. Rakes like twenty deckhands", "role": "catch", "rate": 8.0, "base": 1000000.0, "growth": 1.36, "robot": true, "icon": "🤖"},
+	{"id": "shuckbot", "name": "ShuckBot 3000", "desc": "Robot. Never nicks a thumb", "role": "shuck", "rate": 8.0, "base": 1300000.0, "growth": 1.36, "robot": true, "icon": "🦾"},
+	{"id": "selldrone", "name": "Sell Drone", "desc": "Robot. Flies meat to market", "role": "sell", "rate": 15.0, "base": 4000000.0, "growth": 1.36, "robot": true, "icon": "🛸"},
 ]
 
 const ROBOTICS_LAB_COST := 4000000.0
 ## Mega-Factory: each level doubles robot output.
-const FACTORY_BASE := 200000000.0
-const FACTORY_GROWTH := 12.0
+const FACTORY_BASE := 1500000000.0
+const FACTORY_GROWTH := 25.0
 const COORDINATOR_BOOST := 0.5   # each Coordinator: +50% speed for ALL crew
 
-## Every beach has room for a limited crew. Hires fill the Muddy Shallows first, then the next
+## Every beach has room for a limited crew. Hires fill the best unlocked beach first, then the next
 ## beach up the coast. No free slot anywhere = no hire; open more gates for more room.
 const CREW_SLOTS_BASE := 4      # people per crew type on the Muddy Shallows
 const CREW_SLOTS_STEP := 2      # +2 per beach further along the coast
@@ -92,11 +92,15 @@ const TRAIN_STEP := 0.25   # +25% speed per level
 ## payment grows by the factor for that stretch of days (DEBT_GROWTH: [up to day, factor]). It follows
 ## the income curve: gentle while you rake by hand, steep while the crew snowball, easing late.
 const DAY_SECONDS := 240.0
+## The shark remembers your best sales day; the minimum can rise with your operation.
+const ORDER_SIZE := 40
+const ORDER_SHARE := 0.5
+const SHARK_SHARE := 0.12
 const DEBT_BASE := 100.0
-const DEBT_GROWTH := [[7, 1.4], [25, 1.75], [40, 1.45], [9999, 1.25]]
+const DEBT_GROWTH := [[7, 1.30], [25, 1.75], [40, 1.45], [9999, 1.25]]
 ## The whole loan. Every nightly payment comes off it, and you can pay extra at dawn. Clear it and
 ## you're free: that's the win. $1T: the top of what one run can earn. With all 8 beaches a strong run
-## pays it off around day 60-65; a greedy bot that never reaches Golden Atoll hits the wall first.
+## can clear it ahead of schedule by saving up and settling at dawn.
 const LOAN_TOTAL := 1000000000000.0
 
 ## Shenanigans: from day HAZARD_FROM on, each dawn may roll trouble for the coming day. They're
@@ -156,10 +160,10 @@ const PETS: Array[Dictionary] = [
 	{"id": "otter", "name": "Sea Otter", "rarity": 1, "mult": 1.30, "color": Color(0.5, 0.36, 0.25)},
 	{"id": "puffer", "name": "Pufferfish", "rarity": 2, "mult": 1.60, "color": Color(1.0, 0.85, 0.35)},
 	{"id": "seal", "name": "Seal", "rarity": 2, "mult": 1.75, "color": Color(0.55, 0.6, 0.65)},
-	{"id": "octopus", "name": "Octopus", "rarity": 3, "mult": 2.50, "color": Color(0.85, 0.3, 0.6)},
-	{"id": "narwhal", "name": "Narwhal", "rarity": 4, "mult": 4.0, "color": Color(0.6, 0.8, 1.0)},
-	{"id": "lobster", "name": "Golden Lobster", "rarity": 5, "mult": 8.0, "color": Color(1.0, 0.8, 0.15)},
-	{"id": "kraken", "name": "Kraken Jr.", "rarity": 6, "mult": 20.0, "color": Color(0.2, 0.95, 0.85)},
+	{"id": "octopus", "name": "Octopus", "rarity": 3, "mult": 1.90, "color": Color(0.85, 0.3, 0.6)},
+	{"id": "narwhal", "name": "Narwhal", "rarity": 4, "mult": 2.15, "color": Color(0.6, 0.8, 1.0)},
+	{"id": "lobster", "name": "Golden Lobster", "rarity": 5, "mult": 2.50, "color": Color(1.0, 0.8, 0.15)},
+	{"id": "kraken", "name": "Kraken Jr.", "rarity": 6, "mult": 3.00, "color": Color(0.2, 0.95, 0.85)},
 ]
 
 ## Mystery Clams cost pearls. weights are per PETS index.
@@ -173,6 +177,9 @@ const PET_SLOTS := 3
 
 # ------------------------------------------------------------------ PERFECT streaks
 ## Consecutive PERFECT stabs at the bench. At each streak, this many oysters crack at once.
+const RALLY_STREAK := 5
+const RALLY_SECONDS := 30.0
+const RALLY_MULT := 1.5
 const STREAK_TIERS := [[1000, 128], [500, 64], [200, 32], [100, 16], [50, 8], [10, 4], [5, 2]]
 
 # ------------------------------------------------------------------ re-shell (prestige)

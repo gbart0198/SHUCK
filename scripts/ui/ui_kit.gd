@@ -1,69 +1,181 @@
 extends RefCounted
 class_name UiKit
-## The SHUCK look, beach edition: deep dusk-sea panels framed in sand-coloured rope,
-## cream type, serif headings like a painted harbour sign, sea-glass + sunset-coral accents.
-## Still muted and low-saturation so it sits with the foggy pier world. Every screen builds from these.
+## SHUCK's interface is dock paperwork: chalkboards in wooden frames, kraft price tags,
+## cream IOU slips, a tin sign for the money and handwritten notes. Every surface is a thing
+## that could sit on the pier. Colour is reserved: gold means money, rust red means the shark.
 
-# ---- palette
+# ---- chalk on slate (default surface)
+const CREAM := Color("efe9dc")          # chalk white
+const SAND := Color("e2cf9f")           # yellow chalk
+const MUTED := Color("a7b0a6")          # rubbed-out chalk
+const GREEN := Color("a9d1ad")          # "covered" / good news, chalk green
+const RED := Color("e0694d")            # the shark
+const GOLD := Color("f2c14e")           # money
+const BLUE := Color("a9c4cb")
+const ORANGE := Color("e2a77a")
+const PINK := Color("dbb0b4")
+const PURPLE := Color("bfb0d3")
+# ---- ink on paper
+const INK := Color("22303a")
+const INK_SOFT := Color("5d5847")
+const RUST := Color("a8402b")           # shark ink
+const MONEY_INK := Color("8a5a0c")      # money ink on paper
+const PAPER := Color("efe4c8")
+const KRAFT := Color("c69d69")
+const SLATE := Color("25312e")
+# ---- legacy names still used by a few callers
 const BG := Color(0.05, 0.09, 0.105, 0.96)
-const PANEL := Color(0.065, 0.11, 0.125, 0.96)       # deep water at dusk
-const PANEL_LIGHT := Color(0.13, 0.15, 0.145, 1.0)    # wet sand plank
+const PANEL := SLATE
+const PANEL_LIGHT := Color("2c3936")
 const HUD_BG := Color(0.05, 0.09, 0.105, 0.80)
-const BORDER := Color(0.42, 0.37, 0.27, 1.0)          # rope
-const ROPE := Color(0.62, 0.53, 0.37, 1.0)
+const BORDER := Color("6e4b2e")         # frame wood
+const ROPE := Color("a8875a")
 const SHADOW := Color(0.01, 0.02, 0.03, 0.45)
-const CREAM := Color(0.95, 0.91, 0.82)
-const SAND := Color(0.84, 0.74, 0.55)
-const MUTED := Color(0.63, 0.70, 0.68)                 # sea-foam grey
-const ORANGE := Color(0.93, 0.52, 0.31)                # sunset coral
-const GREEN := Color(0.47, 0.82, 0.68)                 # sea glass
-const RED := Color(0.90, 0.35, 0.32)
-const GOLD := Color(1.0, 0.84, 0.42)
-const BLUE := Color(0.38, 0.63, 0.72)
-const PINK := Color(0.82, 0.52, 0.58)                  # shell pink
-const PURPLE := Color(0.58, 0.47, 0.72)
-## Button fills: driftwood, dark coral, dark sea glass.
-const BTN := Color(0.21, 0.19, 0.16)
-const BTN_ACCENT := Color(0.52, 0.25, 0.14)
-const BTN_GOOD := Color(0.13, 0.33, 0.30)
+const BTN := Color("c69d69")
+const BTN_ACCENT := Color("c69d69")
+const BTN_GOOD := Color("203b4a")
 
-static var _serif: Font
+## Four type sizes (at the 1600×900 design resolution).
+const XS := 15
+const S := 20
+const M := 30
+const L := 52
+
+static var _sign: FontVariation
+static var _hand: FontVariation
+static var _body: FontVariation
+static var _bold: FontVariation
+static var _caps: FontVariation
+static var _boxes: Dictionary = {}
+
+static func _face(file: String, weight := 0, tracking := 0) -> FontVariation:
+	var f := FontVariation.new()
+	f.base_font = load(file)
+	if weight > 0:
+		f.variation_opentype = {"wght": weight}
+	f.spacing_glyph = tracking
+	f.fallbacks = [ThemeDB.fallback_font]
+	return f
 
 static func font() -> Font:
-	return ThemeDB.fallback_font
+	if _body == null:
+		_body = _face("res://fonts/DM-Sans.ttf", 520)
+	return _body
 
-## Serif for headings (painted-sign feel). Falls back to the default font if none is installed.
+static func bold() -> Font:
+	if _bold == null:
+		_bold = _face("res://fonts/DM-Sans.ttf", 720)
+	return _bold
+
+## Sign-painter capitals: headings, prices, world signs.
+static func sign_font() -> Font:
+	if _sign == null:
+		_sign = _face("res://fonts/LilitaOne.ttf", 0, 1)
+	return _sign
+
+## Kept for callers: headings use the sign painter now.
 static func serif() -> Font:
-	if _serif == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Georgia", "Palatino Linotype", "Book Antiqua", "Cambria", "Times New Roman", "serif"])
-		f.font_weight = 700
-		f.fallbacks = [ThemeDB.fallback_font]
-		_serif = f
-	return _serif
+	return sign_font()
+
+## Handwriting: notes, hints, the shark's remarks, chalk.
+static func hand() -> Font:
+	if _hand == null:
+		_hand = _face("res://fonts/Caveat.ttf", 640)
+	return _hand
+
+## Nine-patch from an art/ui SVG. `m` = texture margin, `pad` = content margin.
+static func box(name: String, m: Vector4, pad: Vector4) -> StyleBoxTexture:
+	var key := "%s|%s|%s" % [name, m, pad]
+	if _boxes.has(key):
+		return _boxes[key]
+	var s := StyleBoxTexture.new()
+	s.texture = load("res://art/ui/%s.svg" % name)
+	s.texture_margin_left = m.x
+	s.texture_margin_top = m.y
+	s.texture_margin_right = m.z
+	s.texture_margin_bottom = m.w
+	s.content_margin_left = pad.x
+	s.content_margin_top = pad.y
+	s.content_margin_right = pad.z
+	s.content_margin_bottom = pad.w
+	if name in ["paper", "kraft", "chalk"]:
+		s.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+		s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	_boxes[key] = s
+	return s
+
+static func paper_box(pad := 26) -> StyleBoxTexture:
+	return box("paper", Vector4(14, 14, 16, 18), Vector4(pad, pad - 4, pad + 2, pad))
+
+static func kraft_box(pad := 18) -> StyleBoxTexture:
+	return box("kraft", Vector4(14, 14, 16, 18), Vector4(pad, pad - 2, pad + 2, pad))
+
+static func chalk_box(pad := 30) -> StyleBoxTexture:
+	return box("chalk", Vector4(16, 16, 18, 20), Vector4(pad, pad - 4, pad + 2, pad))
+
+static func tin_box() -> StyleBoxTexture:
+	return box("tin", Vector4(14, 14, 16, 16), Vector4(20, 12, 22, 16))
+
+## A sheet of paper. Children should use INK colours.
+static func paper(pad := 26) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", paper_box(pad))
+	return p
+
+static func kraft(pad := 18) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", kraft_box(pad))
+	return p
+
+## Index tabs: the selected page is cream paper, the rest are kraft.
+static func tab_style(b: Button, active: bool) -> void:
+	var on := box("tab_on", Vector4(16, 10, 16, 4), Vector4(22, 8, 22, 6))
+	var off := box("tab_off", Vector4(16, 12, 16, 4), Vector4(22, 11, 22, 5))
+	for state in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(state, on if active or state == "pressed" else off)
+	b.add_theme_font_override("font", sign_font())
+	b.add_theme_color_override("font_color", INK if active else Color(INK, 0.72))
+	b.add_theme_color_override("font_hover_color", INK)
+	b.add_theme_color_override("font_pressed_color", INK)
+
+static func rule(color := Color(CREAM, 0.25), width := 0, height := 1) -> ColorRect:
+	var r := ColorRect.new()
+	r.color = color
+	r.custom_minimum_size = Vector2(width, height)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
 
 static func theme() -> Theme:
 	var t := Theme.new()
-	t.default_font_size = 18
+	t.default_font_size = S
+	t.default_font = font()
 	t.set_color("font_color", "Label", CREAM)
-	t.set_color("font_color", "Button", CREAM)
-	t.set_color("font_hover_color", "Button", CREAM)
-	t.set_color("font_pressed_color", "Button", CREAM)
-	t.set_color("font_disabled_color", "Button", MUTED.darkened(0.35))
+	t.set_color("font_color", "Button", INK)
+	t.set_color("font_hover_color", "Button", INK)
+	t.set_color("font_pressed_color", "Button", INK)
+	t.set_color("font_disabled_color", "Button", Color(INK, 0.5))
 	t.set_color("font_color", "CheckBox", CREAM)
-	# slim sand scrollbars
+	t.set_constant("line_spacing", "Label", -2)
 	var track := style(Color(0, 0, 0, 0.25), Color(0, 0, 0, 0), 4, 0)
 	track.content_margin_left = 4
 	track.content_margin_right = 4
-	var grab := style(BORDER, Color(0, 0, 0, 0), 4, 0)
 	t.set_stylebox("scroll", "VScrollBar", track)
-	t.set_stylebox("grabber", "VScrollBar", grab)
-	t.set_stylebox("grabber_highlight", "VScrollBar", style(ROPE, Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("grabber_pressed", "VScrollBar", style(SAND, Color(0, 0, 0, 0), 4, 0))
-	# sliders + checkboxes in the pause menu
-	t.set_stylebox("slider", "HSlider", style(Color(0.03, 0.06, 0.07), BORDER, 4, 1))
-	t.set_stylebox("grabber_area", "HSlider", style(BTN_GOOD.lightened(0.15), Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("grabber_area_highlight", "HSlider", style(GREEN.darkened(0.2), Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber", "VScrollBar", style(Color(CREAM, 0.35), Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber_highlight", "VScrollBar", style(Color(CREAM, 0.55), Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber_pressed", "VScrollBar", style(CREAM, Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("slider", "HSlider", style(Color(0, 0, 0, 0.35), Color(CREAM, 0.4), 4, 1))
+	t.set_stylebox("grabber_area", "HSlider", style(SAND, Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber_area_highlight", "HSlider", style(GOLD, Color(0, 0, 0, 0), 4, 0))
+	var menu := box("paper", Vector4(14, 14, 16, 18), Vector4(10, 10, 12, 12))
+	t.set_stylebox("panel", "PopupMenu", menu)
+	t.set_stylebox("hover", "PopupMenu", style(Color(INK, 0.12), Color(0, 0, 0, 0), 3, 0))
+	t.set_color("font_color", "PopupMenu", INK)
+	t.set_color("font_hover_color", "PopupMenu", INK)
+	t.set_font("font", "PopupMenu", hand())
+	t.set_font_size("font_size", "PopupMenu", 26)
+	var tip := box("paper", Vector4(14, 14, 16, 18), Vector4(16, 10, 18, 14))
+	t.set_stylebox("panel", "TooltipPanel", tip)
+	t.set_color("font_color", "TooltipLabel", INK)
 	return t
 
 static func style(bg: Color, border: Color = BORDER, radius := 10, border_w := 2) -> StyleBoxFlat:
@@ -79,41 +191,84 @@ static func style(bg: Color, border: Color = BORDER, radius := 10, border_w := 2
 	s.anti_aliasing = true
 	return s
 
-static func panel(bg := PANEL, border := BORDER) -> PanelContainer:
+## The default surface: a chalkboard in a wooden frame. Light (chalk) text reads on it.
+static func panel(_bg := PANEL, _border := BORDER) -> PanelContainer:
 	var p := PanelContainer.new()
-	var s := style(bg, border)
-	s.shadow_color = SHADOW
-	s.shadow_size = 8
-	s.shadow_offset = Vector2(0, 3)
-	p.add_theme_stylebox_override("panel", s)
+	p.add_theme_stylebox_override("panel", chalk_box())
 	return p
 
-static func label(text: String, size := 18, color := CREAM, _outline := 0) -> Label:
+static func label(text: String, size := S, color := CREAM, _outline := 0) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
 
-## Serif heading with a soft drop shadow, like paint on a weathered board.
-static func title(text: String, size := 46, color := GOLD) -> Label:
+## Sign-painted heading.
+static func title(text: String, size := M, color := CREAM) -> Label:
 	var l := label(text, size, color)
-	l.add_theme_font_override("font", serif())
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	l.add_theme_constant_override("shadow_offset_x", 2)
-	l.add_theme_constant_override("shadow_offset_y", 3)
+	l.add_theme_font_override("font", sign_font())
 	return l
 
-## Small caps-style section tag (e.g. "NEXT", "THE OPERATION").
-static func tag(text: String, color := SAND, size := 13) -> Label:
+## Handwritten line (chalk on slate, ink on paper).
+static func note(text: String, size := S + 6, color := CREAM) -> Label:
 	var l := label(text, size, color)
-	l.add_theme_font_override("font", serif())
+	l.add_theme_font_override("font", hand())
 	return l
 
-## `color` is the hover border accent; fills stay muted.
-static func button(text: String, cb: Callable, size := 18, color := ORANGE) -> Button:
+## Small capitals for captions on forms ("IN THE BANK", "HARBOR REPORT").
+static func tag(text: String, color := SAND, size := XS - 2) -> Label:
+	var l := label(text, size, color)
+	if _caps == null:
+		_caps = _face("res://fonts/DM-Sans.ttf", 760, 1)
+	l.add_theme_font_override("font", _caps)
+	return l
+
+## A rubber stamp: thick border, slightly crooked, ink colour.
+static func stamp(text: String, color := RUST, size := 44) -> PanelContainer:
+	var p := PanelContainer.new()
+	var s := style(Color.TRANSPARENT, Color(color, 0.85), 6, 4)
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	s.content_margin_top = 2
+	s.content_margin_bottom = 4
+	p.add_theme_stylebox_override("panel", s)
+	var l := label(text, size, Color(color, 0.85))
+	l.add_theme_font_override("font", sign_font())
+	p.add_child(l)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.rotation = deg_to_rad(-8)
+	return p
+
+## Slam something onto the page: big and crooked, then settle with a thud.
+static func thump(c: Control, angle := -8.0) -> void:
+	c.pivot_offset = c.size * 0.5
+	c.scale = Vector2.ONE * 2.2
+	c.modulate.a = 0.0
+	c.rotation = deg_to_rad(angle - 10.0)
+	var tw := c.create_tween().set_parallel(true)
+	tw.tween_property(c, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(c, "modulate:a", 1.0, 0.08)
+	tw.tween_property(c, "rotation", deg_to_rad(angle), 0.16)
+	tw.chain().tween_property(c, "scale", Vector2.ONE * 1.04, 0.05)
+	tw.chain().tween_property(c, "scale", Vector2.ONE, 0.08)
+
+## Slide a sheet in from below with a little tilt, like it was dropped on the table.
+static func drop_in(c: Control, from := Vector2(0, 60), angle := 0.0) -> void:
+	c.pivot_offset = c.size * 0.5
+	var target := c.position
+	c.position = target + from
+	c.modulate.a = 0.0
+	c.rotation = deg_to_rad(angle + 3.0)
+	var tw := c.create_tween().set_parallel(true)
+	tw.tween_property(c, "position", target, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "modulate:a", 1.0, 0.12)
+	tw.tween_property(c, "rotation", deg_to_rad(angle), 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+static func button(text: String, cb: Callable, size := S, color := ORANGE) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.add_theme_font_override("font", sign_font())
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", size)
 	paint(b, color)
@@ -121,30 +276,23 @@ static func button(text: String, cb: Callable, size := 18, color := ORANGE) -> B
 	b.pressed.connect(func() -> void: Sfx.play("click", -12.0))
 	return b
 
+## Buttons are tags. Navy = go, rust = shark business, kraft = everything else.
 static func paint(b: Button, color: Color) -> void:
-	var bg := BTN
+	var kind := "kraft"
 	if color == GREEN or color == BTN_GOOD:
-		bg = BTN_GOOD
-	elif color == ORANGE or color == GOLD:
-		bg = BTN_ACCENT
-	b.add_theme_stylebox_override("normal", _btn_style(bg, color.darkened(0.4)))
-	b.add_theme_stylebox_override("hover", _btn_style(bg.lightened(0.12), color))
-	var pressed := _btn_style(bg.darkened(0.2), GOLD)
-	pressed.border_width_bottom = 1
-	pressed.content_margin_top += 2
-	b.add_theme_stylebox_override("pressed", pressed)
-	var dis := _btn_style(bg.darkened(0.4).lerp(BTN.darkened(0.3), 0.6), BORDER.darkened(0.45))
-	b.add_theme_stylebox_override("disabled", dis)
-	b.add_theme_color_override("font_color", CREAM)
-	b.add_theme_color_override("font_disabled_color", MUTED.darkened(0.35))
-
-## Buttons have a thicker bottom edge so they read as chunky wooden blocks.
-static func _btn_style(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := style(bg, border, 8, 2)
-	s.border_width_bottom = 4
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
-	return s
+		kind = "navy"
+	elif color == RED or color == RUST:
+		kind = "rust"
+	var m := Vector4(12, 8, 10, 10)
+	var pad := Vector4(20, 7, 16, 10)
+	b.add_theme_stylebox_override("normal", box("tag_" + kind, m, pad))
+	b.add_theme_stylebox_override("hover", box("tag_%s_hover" % kind, m, pad))
+	b.add_theme_stylebox_override("pressed", box("tag_%s_hover" % kind, m, pad + Vector4(0, 2, 0, -2)))
+	b.add_theme_stylebox_override("disabled", box("tag_dim", m, pad))
+	var ink := INK if kind == "kraft" else PAPER
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, ink)
+	b.add_theme_color_override("font_disabled_color", Color(INK, 0.55))
 
 static func hbox(sep := 8) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -164,29 +312,27 @@ static func spacer(min_x := 0, min_y := 0) -> Control:
 	return c
 
 ## A small keycap, e.g. [E], used in prompts and the tutorial.
-static func keycap(text: String, size := 16) -> PanelContainer:
+static func keycap(text: String, size := XS) -> PanelContainer:
 	var p := PanelContainer.new()
-	var s := style(Color(0.17, 0.16, 0.14), SAND.darkened(0.25), 5, 1)
+	var s := style(Color("d9c094"), Color("6e4b2e"), 4, 1)
 	s.border_width_bottom = 3
 	s.content_margin_left = 8
 	s.content_margin_right = 8
 	s.content_margin_top = 1
-	s.content_margin_bottom = 2
+	s.content_margin_bottom = 1
 	p.add_theme_stylebox_override("panel", s)
-	p.add_child(label(text, size, CREAM))
+	var key := label(text, size, INK)
+	key.add_theme_font_override("font", bold())
+	p.add_child(key)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
 
 ## A pill-shaped value chip ("$1.2K", "12 pearls").
-static func chip(text: String, color := CREAM, size := 18) -> PanelContainer:
+static func chip(text: String, color := CREAM, size := S) -> PanelContainer:
 	var p := PanelContainer.new()
-	var s := style(Color(0.03, 0.06, 0.07, 0.85), color.darkened(0.45), 14, 1)
-	s.content_margin_left = 12
-	s.content_margin_right = 12
-	s.content_margin_top = 3
-	s.content_margin_bottom = 3
-	p.add_theme_stylebox_override("panel", s)
+	p.add_theme_stylebox_override("panel", box("tin", Vector4(14, 14, 16, 16), Vector4(16, 6, 18, 9)))
 	var l := label(text, size, color)
+	l.add_theme_font_override("font", sign_font())
 	l.name = "Text"
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -281,6 +427,7 @@ static func icon(kind: String, px := 22.0) -> Icon:
 
 class Icon extends Control:
 	var kind := "coin"
+	var heading := 0.0
 
 	static func _oval(c: Vector2, r: Vector2, n := 20) -> PackedVector2Array:
 		var p := PackedVector2Array()
@@ -294,6 +441,28 @@ class Icon extends Control:
 		var c := size * 0.5
 		var u := s / 22.0
 		match kind:
+			"sun":
+				var horizon := c + Vector2(0, 3 * u)
+				draw_arc(horizon, 5.4 * u, PI, TAU, 18, GOLD, 1.6 * u, true)
+				for j in 5:
+					var ray := Vector2.RIGHT.rotated(PI + (j + 1) * PI / 6)
+					draw_line(horizon + ray * 7.4 * u, horizon + ray * 9.3 * u, GOLD, 1.4 * u, true)
+				for j in 3:
+					var span := (10 - j * 3) * u
+					draw_line(horizon + Vector2(-span, j * 2.5 * u), horizon + Vector2(span, j * 2.5 * u), SAND, 1.25 * u, true)
+			"bearing":
+				draw_circle(c, u * 10, Color("e8ca8f"))
+				var points := PackedVector2Array()
+				for pt: Vector2 in [Vector2(0, -7), Vector2(5, 5), Vector2(0, 3), Vector2(-5, 5)]:
+					points.append(c + pt.rotated(heading) * u)
+				draw_colored_polygon(points, Color("183238"))
+			"basket":
+				draw_arc(c + Vector2(0, -3) * u, 6.5 * u, PI, TAU, 18, SAND, 1.3 * u, true)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -4) * u, c + Vector2(8, -4) * u, c + Vector2(6, 8) * u, c + Vector2(-6, 8) * u]), Color("c88454"))
+				for j in [-4, 0, 4]:
+					draw_line(c + Vector2(j, -4) * u, c + Vector2(j * 0.77, 7) * u, Color("814b37"), u, true)
+				for j in [-3, 5]:
+					draw_line(c + Vector2(-8, j) * u, c + Vector2(8, j) * u, SAND, 1.65 * u, true)
 			"coin":
 				draw_circle(c, 10.0 * u, Color(0.62, 0.45, 0.12))
 				draw_circle(c, 8.6 * u, Color(1.0, 0.82, 0.38))
@@ -332,3 +501,94 @@ class Icon extends Control:
 					var rr := (10.0 if k % 2 == 0 else 3.5) * u
 					pts.append(c + Vector2(cos(a), sin(a)) * rr)
 				draw_colored_polygon(pts, Color(1.0, 0.86, 0.4))
+
+## The collector appears only at the bookends of a day.
+static func creditor(px: float) -> TextureRect:
+	var face := TextureRect.new()
+	face.texture = load("res://art/creditor.svg")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(px, px * 0.92)
+	face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return face
+
+# ------------------------------------------------------------------ input glyphs
+## A pad button drawn like the real thing.
+static func glyph_icon(path: String, px := 34) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+## The control for an action on the device in use: real pad art, or a wooden key tile.
+static func input_icon(action: String, px := 34) -> Control:
+	if Settings.pad_active and Settings.glyph(action) != "":
+		return glyph_icon(Settings.glyph(action), px)
+	var k := keycap(Settings.key(action), int(px * 0.5))
+	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return k
+
+## One button name ("RT", "E", "Start") as art or a key tile.
+static func name_icon(name: String, px := 34) -> Control:
+	var path := Settings.glyph_for_name(name) if Settings.pad_active else ""
+	if path != "":
+		return glyph_icon(path, px)
+	var k := keycap(name, int(px * 0.5))
+	k.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return k
+
+## A line of text where every "[name]" becomes a button icon.
+class Hint extends HBoxContainer:
+	var size_px := 28
+	var color := CREAM
+	var chalk := false
+	var icon_px := 34
+	var _text := "~unset~"
+
+	func _init(px := 28, c := CREAM, on_view := false) -> void:
+		size_px = px
+		color = c
+		chalk = on_view
+		icon_px = int(px * 1.25)
+		add_theme_constant_override("separation", 8)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		Settings.bindings_changed.connect(func() -> void: _rebuild(_text))
+
+	func show_text(t: String, c := Color(0, 0, 0, 0)) -> void:
+		if c.a > 0.0 and c != color:
+			color = c
+			_rebuild(t)
+		elif t != _text:
+			_rebuild(t)
+
+	func _rebuild(t: String) -> void:
+		_text = t
+		for n in get_children():
+			remove_child(n)
+			n.queue_free()
+		var rest := t
+		while rest != "":
+			var a := rest.find("[")
+			var b := rest.find("]", a)
+			if a < 0 or b < 0:
+				_words(rest)
+				break
+			_words(rest.substr(0, a))
+			add_child(UiKit.name_icon(rest.substr(a + 1, b - a - 1), icon_px))
+			rest = rest.substr(b + 1)
+
+	func _words(t: String) -> void:
+		if t.strip_edges() == "":
+			return
+		var l := UiKit.note(t.strip_edges(), size_px, color)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if chalk:
+			l.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.05, 0.75))
+			l.add_theme_constant_override("shadow_offset_y", 2)
+			l.add_theme_constant_override("shadow_outline_size", 6)
+		add_child(l)

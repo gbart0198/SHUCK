@@ -1,11 +1,11 @@
 extends Node
-## Autoload "Game": owns the Empire, saving, autosave, offline earnings, and the
+## Autoload "Game": owns the Empire, saving, autosave, and the
 ## signals the HUD listens to. Every purchase goes through here so it gets a sound + toast.
 
 signal changed
 signal toast(text: String, color: Color)
 signal banner(title: String, subtitle: String, color: Color)
-signal sold(amount: float)
+signal sold(amount: float, hand_sale: bool)
 signal pet_hatched(id: String)
 signal reshelled
 signal zone_unlocked(i: int)
@@ -24,13 +24,9 @@ var store := SaveStore.new()
 var active_slot := -1            # save slot being played (-1 = none / unsaved dev session)
 var in_session := false          # false = sitting on the title screen
 var meta: Dictionary = {}        # slot name, created, last_played, play_time
-var offline_earned := 0.0
-var offline_seconds := 0.0
 var save_enabled := true
 var _autosave_t := 0.0
 var _play_accum := 0.0
-var _income_window: Array = []    # [time, amount] recent sales for a $/s readout
-var _clock := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -40,6 +36,8 @@ func _ready() -> void:
 	for a in args:
 		if a in DEV_FLAGS or a.begins_with("--look=") or a.begins_with("--menu=") or a.begins_with("--shot=") or a.begins_with("--gamble="):
 			dev = true
+	if not OS.is_debug_build():
+		dev = false
 	if dev:
 		save_enabled = false
 		in_session = not "--title" in args
@@ -96,11 +94,8 @@ func end_session() -> void:
 	_reset_session()
 
 func _reset_session() -> void:
-	offline_earned = 0.0
-	offline_seconds = 0.0
 	_autosave_t = 0.0
 	_play_accum = 0.0
-	_income_window.clear()
 
 func write_save() -> void:
 	if not save_enabled or empire == null or not in_session or active_slot < 0:
@@ -110,7 +105,9 @@ func write_save() -> void:
 	meta["last_played"] = now
 	meta["play_time"] = float(meta.get("play_time", 0.0)) + _play_accum
 	_play_accum = 0.0
-	store.write(active_slot, empire, meta)
+	if not store.write(active_slot, empire, meta):
+		push_error("SHUCK: failed to write slot %d" % active_slot)
+		toast.emit("Save failed. Check free space and folder permissions.", UiKit.RED)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
@@ -124,13 +121,10 @@ func _process(dt: float) -> void:
 	_play_accum += dt
 	if empire.phase != "work":
 		return     # dawn / game over: the clock and the crew wait for you
-	_clock += dt
 	var r := empire.tick(dt)
 	if bool(r.day_over):
 		_end_day()
 		return
-	if float(r.sold) > 0.0:
-		_record_income(float(r.sold))
 	if str(r.event_started) != "":
 		for e in Catalog.EVENTS:
 			if e.id == r.event_started:
@@ -143,25 +137,12 @@ func _process(dt: float) -> void:
 		_autosave_t = 0.0
 		write_save()
 
-func _record_income(v: float) -> void:
-	_income_window.append([_clock, v])
-
-## Cash per second over the last 10 s: your selling + the crew's.
-func income_per_sec() -> float:
-	while not _income_window.is_empty() and float(_income_window[0][0]) < _clock - 10.0:
-		_income_window.pop_front()
-	var s := 0.0
-	for e in _income_window:
-		s += float(e[1])
-	return maxf(s / 10.0, empire.passive_income())
-
 # ------------------------------------------------------------------ the day
 func start_day() -> bool:
 	if not empire.start_day():
 		return false
 	Sfx.play("door", -4.0)
 	Sfx.play("gull", -8.0)
-	banner.emit("DAY %d" % empire.day, "The shark wants %s by nightfall" % Num.cash(empire.debt_due()), UiKit.CREAM)
 	day_started.emit()
 	changed.emit()
 	write_save()
@@ -171,7 +152,6 @@ func _end_day(skipped := 0.0) -> void:
 	day_ending.emit()
 	var rep := empire.end_day()
 	rep["skipped"] = skipped
-	_income_window.clear()
 	day_ended.emit(rep)
 	changed.emit()
 	write_save()
@@ -192,9 +172,7 @@ func skip_day() -> bool:
 		if empire.phase == "work":
 			toast.emit("Not yet. You're %s short of tonight's payment." % Num.cash(empire.debt_short()), Color(1, 0.55, 0.45))
 		return false
-	var before := empire.lifetime
 	var secs := empire.fast_forward()
-	_record_income(empire.lifetime - before)
 	Sfx.play("swing", -6.0, 0.7)
 	_end_day(secs)
 	return true
@@ -218,6 +196,8 @@ func pay_loan(amount: float) -> float:
 	var p := empire.pay_loan(amount)
 	if p > 0.0:
 		Sfx.play("money", -2.0)
+		if empire.phase == "won":
+			day_ended.emit(empire.final_report)
 		toast.emit("Paid %s off the loan. %s to go." % [Num.cash(p), Num.cash(empire.loan_left)], UiKit.GOLD)
 		changed.emit()
 		write_save()
@@ -256,11 +236,21 @@ func _shut_or_fail() -> void:
 
 # ------------------------------------------------------------------ actions (UI + world call these)
 func do_sell() -> float:
+	var covered := empire.can_skip_day()
+	var hand_sale := empire.meat_count > 0
+	var pending := empire.hand_delivered < Catalog.ORDER_SIZE
 	var v := empire.sell()
+	var filled := pending and empire.hand_delivered == Catalog.ORDER_SIZE
+	if filled:
+		banner.emit("ORDER FILLED", "The kitchen tipped you %s" % Num.cash(empire.order_tip()), UiKit.GOLD)
 	if v > 0.0:
-		_record_income(v)
-		Sfx.play("money", -2.0)
-		sold.emit(v)
+		if filled or (not covered and empire.can_skip_day()):
+			Sfx.play("paid", -4.0)
+		elif hand_sale:
+			Sfx.play("money", -5.0)
+		else:
+			Sfx.play("coin", -13.0)
+		sold.emit(v, hand_sale)
 		changed.emit()
 	return v
 
@@ -273,10 +263,15 @@ func buy_upgrade(id: String) -> bool:
 	_shut_or_fail()
 	return false
 
-func hire(id: String) -> bool:
-	if empire.hire(id):
+func hire(id: String, count := 1) -> bool:
+	var hired := 0
+	for i in count:
+		if not empire.hire(id):
+			break
+		hired += 1
+	if hired > 0:
 		Sfx.play("coin", -4.0, 0.9)
-		toast.emit("Hired a %s! (%d total)" % [Catalog.crew(id).name, empire.owned(id)], Color(1.0, 0.85, 0.4))
+		toast.emit("Hired %d × %s! (%d total)" % [hired, Catalog.crew(id).name, empire.owned(id)], Color(1.0, 0.85, 0.4))
 		changed.emit()
 		return true
 	_shut_or_fail()
@@ -360,8 +355,8 @@ func hatch(clam_id: String) -> String:
 	if int(p.rarity) >= 4:
 		Sfx.play("fanfare", -2.0)
 	banner.emit("YOU GOT: %s!" % str(p.name).to_upper(), "%s  ·  x%s cash" % [rar.name, Num.short(float(p.mult))], rar.color)
-	pet_hatched.emit(id)
 	changed.emit()
+	pet_hatched.emit(id)
 	return id
 
 func toggle_pet(i: int) -> void:

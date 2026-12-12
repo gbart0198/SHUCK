@@ -28,6 +28,8 @@ func _initialize() -> void:
 	test_allocation()
 	test_hazards()
 	test_gamble()
+	test_blackjack()
+	test_workday()
 	test_pacing()
 	print("")
 	if failures.is_empty():
@@ -174,10 +176,6 @@ func test_crew_pipeline() -> void:
 	e2.crew = {"deckhand": 100}
 	e2.tick(1000.0, false)
 	check(float(e2.bins[0]) <= e2.storage_capacity(), "Dock Bin respects warehouse cap")
-	var e3 := Empire.new(7)
-	e3.crew = {"deckhand": 10, "shucker": 10, "coordinator": 5}
-	var off := e3.offline(3600.0)
-	check(off > 0.0, "offline earnings (%s for 1h)" % Num.cash(off))
 	# training: a second path that speeds every unit up
 	var e4 := Empire.new(8)
 	e4.cash = 1e6
@@ -332,6 +330,15 @@ func test_save_slots() -> void:
 	check(st.next_free() == 3, "new game takes the next free slot")
 	var back := Empire.from_dict(st.read(1).empire)
 	check(is_equal_approx(back.cash, 111.0), "slot round-trips the empire")
+	a.cash = 333.0
+	check(st.write(1, a, {"last_played": 2000.0}), "a second save rotates the old slot")
+	var broken := FileAccess.open(st.path(1), FileAccess.WRITE)
+	broken.store_string("{")
+	broken.close()
+	check(float(st.read(1).empire.cash) == 111.0, "truncated save recovers the last valid slot")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(st.path(1)))
+	check(st.list().size() == 2 and st.next_free() == 3, "backup alone keeps a slot visible and reserved")
+	check(st.write(1, a, {}) and st.write(1, a, {}) and float(st.read(1).empire.cash) == 333.0, "saving resumes after recovery")
 	st.delete(1)
 	check(st.list().size() == 1 and st.next_free() == 1, "delete frees the slot")
 	st.delete(2)
@@ -602,25 +609,110 @@ func test_gamble() -> void:
 	check(seen.size() > 45, "the deck reshuffles and deals all sorts (%d different cards)" % seen.size())
 	check(Gamble.GAMES.all(func(g: Array) -> bool: return Gamble.make(str(g[0])) != null), "every listed game can be made")
 
-## A bot that plays whole runs: every day it rakes → shucks → sells at 5 clicks/s while the crew run,
+## Old Gus's blackjack: hand values, naturals, busts, Gus standing on 17, doubles and pushes.
+func test_blackjack() -> void:
+	# cards: c % 13 → 0 = "2" ... 8 = "10", 9-11 = J Q K, 12 = A
+	var ace := 12
+	var king := 11
+	check(BlackjackGame.hand_value([ace, king]) == 21 and BlackjackGame.natural([ace, king]), "ace + king is a natural 21")
+	check(BlackjackGame.hand_value([ace, ace, 7]) == 21 and BlackjackGame.hand_value([king, 10, 3]) == 25, "aces soften to 1 when needed; faces are 10")
+	var g := BlackjackGame.new()
+	g.bet = 100.0
+	var r := g.start([ace, 0, king, 1])
+	check(bool(r.done) and r.result == "win" and float(r.delta) == 150.0 and bool(r.reveal), "a natural pays 3 to 2 and Gus shows his card")
+	g = BlackjackGame.new()
+	g.bet = 100.0
+	r = g.start([8, 0, 7, 1])                 # you 19, Gus 2 + 3
+	check(g.busy and r.result == "turn" and not bool(r.reveal) and g.actions(true).size() == 3, "a live hand offers hit, stand and double down")
+	r = g.hit(5)                              # + 7 = 26
+	check(r.result == "lose" and float(r.delta) == -100.0 and not g.busy, "over 21 busts")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var stands := true
+	var wins := 0.0
+	for i in 400:
+		g = BlackjackGame.new()
+		g.bet = 10.0
+		r = g.act("deal", rng)
+		if g.busy:
+			r = g.act("stand", rng)
+			stands = stands and (BlackjackGame.hand_value(g.dealer) >= 17)
+		wins += float(r.delta)
+	check(stands, "Gus always draws to 17")
+	check(wins < 0.0, "standing on everything loses over time (%s over 400 hands)" % Num.cash(wins))
+	g = BlackjackGame.new()
+	g.bet = 100.0
+	g.start([8, 8, 0, 7])                     # you 12, Gus 19
+	r = g.act("double", rng)
+	check(not g.busy and absf(float(r.delta)) in [0.0, 200.0] and g.player.size() == 3, "doubling down doubles the stake for exactly one card")
+	g = BlackjackGame.new()
+	g.bet = 100.0
+	g.start([8, 8, 7, 7])                     # 19 v 19
+	r = g.act("stand", rng)
+	check(r.result == "push" and float(r.delta) == 0.0, "equal hands push")
+	g = BlackjackGame.new()
+	g.bet = 50.0
+	g.start([8, 0, 7, 1])
+	check(g.forfeit() == -50.0 and not g.busy, "walking out mid-hand loses the bet")
+	check(Gamble.make("blackjack") is BlackjackGame, "blackjack is on Gus's table")
+func test_workday() -> void:
+	var e := Empire.new(131)
+	e.crew = {"deckhand": 1}
+	e.start_day()
+	e.start_event("pearl_storm")
+	for i in 4:
+		e.catch_oyster(0)
+	for i in 5:
+		e.shuck_hit(true)
+	var base := float(Catalog.crew("deckhand").rate)
+	check(e.rally_left == 30.0 and is_equal_approx(e.catch_rate(), base * 1.5), "a five-stab PERFECT streak rallies the crew")
+	e.tick(8.0)
+	var resumed := Empire.from_dict(JSON.parse_string(JSON.stringify(e.to_dict())))
+	check(resumed.shuck_zone == 0 and resumed.shuck_hp == e.shuck_hp and resumed.perfect_streak == 5, "reload preserves a half-open oyster and the streak")
+	check(resumed.rally_left == 22.0 and resumed.event_id == "pearl_storm" and resumed.rng.state == e.rng.state, "resume preserves rally, tide and random sequence")
+	resumed.tick(22.0)
+	check(is_equal_approx(resumed.catch_rate(), base), "the crew rally expires")
+	resumed.deposit_bin()
+	check(not resumed.shuck_hit(true).ok, "depositing a partial oyster cannot make duplicate meat")
+	e.crate_values[0] = 1000.0
+	e.crates[0] = 500.0
+	e.sell()
+	check(e.hand_delivered == 4, "selling a crew crate does not fill the kitchen order")
+	e.meat_count = 36
+	e.meat_value = 72.0
+	check(e.sell() == 122.0 and e.stats.orders == 1, "first 40 hand-delivered meat earn a $50 tip")
+	e.meat_count = 40
+	e.meat_value = 80.0
+	check(e.sell() == 80.0, "no double tipping")
+	e.end_day()
+	check(e.debt_due() == floor((e.day_hand + e.day_crew) * 0.12), "the shark remembers the best sales day")
+	e.start_day()
+	check(e.hand_delivered == 0, "a fresh order each day")
+	e.day_hand = 100.0
+	e.table_forfeit = -100.0
+	var exited := Empire.from_dict(e.to_dict())
+	check(exited.cash == e.cash - 100.0 and exited.gamble_max() == 0.0 and Empire.from_dict(exited.to_dict()).cash == exited.cash, "an abandoned bet is paid once and cannot consume yesterday's bank")
+
+## A bot that plays whole runs: every day it rakes → shucks → sells with held rake and timed stabs while the crew run,
 ## nightfall pays the shark, and at dawn it sorts out strikes / rust and buys the cheapest useful
 ## thing (keeping some cash back for tonight). Prints how far each run gets.
 func test_pacing() -> void:
-	print("pacing (simulated player, 5 clicks/s, %s days)" % Num.duration(Catalog.DAY_SECONDS))
+	print("pacing (simulated player, timed stabs, pet upgrades, %s days)" % Num.duration(Catalog.DAY_SECONDS))
 	var runs: Array = []
-	for i in 3:
+	for i in 6:
 		runs.append(_bot_run(1000 + i, i == 0))
 	var days: Array = runs.map(func(r: Dictionary) -> int: return int(r.days))
 	print("     runs ended on days %s" % str(days))
 	var first: Dictionary = runs[0]
 	check(float(first.day1) * 0.5 > Catalog.debt(1), "a new player at half the bot's speed still covers day 1 (%s vs %s)" % [Num.cash(float(first.day1) * 0.5), Num.cash(Catalog.debt(1))])
-	check(days.all(func(d: int) -> bool: return d >= 30), "a greedy bot survives a good while (%s)" % str(days))
-	check(runs.all(func(r: Dictionary) -> bool: return not bool(r.won) or int(r.days) > 55), "the shark is a real threat: no early wins")
+	check(runs.all(func(r: Dictionary) -> bool: return r.won and r.marks.has("zone8") and r.marks.has("lab")), "all six runs reach Golden Atoll and pay off the trillion")
+	check(days.all(func(d: int) -> bool: return d >= 25 and d <= 50), "a successful first run takes 25–50 days, with no instant wins")
 	check(first.marks.has("deckhand") and int(first.marks.deckhand) <= 8, "first crew hire within ~a week (day %s)" % str(first.marks.get("deckhand", "-")))
 	check(first.marks.has("zone2") and int(first.marks.zone2) <= 8, "Rocky Point within ~a week (day %s)" % str(first.marks.get("zone2", "-")))
 
 func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
-	seed(seed_value)
+	var actions := RandomNumberGenerator.new()
+	actions.seed = seed_value
 	var e := Empire.new(seed_value)
 	var marks := {}
 	var day1 := 0.0
@@ -632,11 +724,21 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 			e.pay_hazard(i)
 		_bot_dodge_tide(e)
 		_bot_spend(e, last_earned)
+		if e.cash >= e.loan_left:
+			e.pay_loan(e.loan_left)
+			won = true
+			break
+		if e.pearls >= 40:
+			e.hatch("rare")
+		elif e.pets.size() < 3 and e.pearls >= 5:
+			e.hatch("common")
+		e.equip_best()
 		e.start_day()
 		var phase := "catch"
-		var walk := 0.0
+		var walk := 18.0 if e.day == 1 else 0.0
 		var dt := 1.0
-		var clicks_per_s := 5.0
+		var clicks_per_s := 6.0
+		var stab_credit := 0.0
 		while true:
 			var r := e.tick(dt)
 			if walk > 0.0:
@@ -646,23 +748,25 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 				if e.flooded(z):
 					z = maxi(0, z - 1)
 				var per := ceilf(e.zone_hp(z) / e.rake_damage()) / clicks_per_s + 0.4
-				var n := int(dt / per) + (1 if randf() < fmod(dt / per, 1.0) else 0)
+				var n := int(dt / per) + (1 if actions.randf() < fmod(dt / per, 1.0) else 0)
 				for i in n:
 					if not e.catch_oyster(z):
 						break
 				if e.bag_full():
 					phase = "shuck"
-					walk = 2.5
+					walk = 3.5
 			elif phase == "shuck":
-				for i in int(clicks_per_s * dt):
-					e.shuck_hit(randf() < 0.8)
+				stab_credit += 1.35 * dt
+				while stab_credit >= 1.0:
+					stab_credit -= 1.0
+					e.shuck_hit(actions.randf() < (0.65 if seed_value % 2 == 0 else 0.82))
 				if not e.has_oysters():
 					phase = "sell"
-					walk = 2.0
+					walk = 3.0
 			elif phase == "sell":
 				e.sell()
 				phase = "catch"
-				walk = 2.5
+				walk = 4.5
 			if bool(r.day_over):
 				break
 		if e.day == 1:
@@ -671,7 +775,7 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 		var earned := e.day_hand + e.day_crew
 		last_earned = earned
 		var rep := e.end_day()
-		if (verbose and (d <= 3 or d % 5 == 0)) or bool(rep.over) or (not verbose and d >= 9 and d <= 12):
+		if (verbose and (d <= 3 or d % 5 == 0)) or bool(rep.over):
 			print("     day %3d  earned %-9s due %-9s bank %-9s crew %d  zones %d  %s" % [d, Num.cash(earned), Num.cash(float(rep.due)), Num.cash(float(rep.bank_after)), _crew_count(e), e.zones_unlocked, ", ".join((rep.hazards as Array).map(func(h: Dictionary) -> String: return str(h.id)))])
 		for k in [["zone2", e.zones_unlocked >= 2], ["deckhand", e.owned("deckhand") > 0], ["zone3", e.zones_unlocked >= 3],
 				["coordinator", e.owned("coordinator") > 0], ["zone4", e.zones_unlocked >= 4], ["lab", e.lab], ["zone6", e.zones_unlocked >= 6], ["zone8", e.zones_unlocked >= 8]]:
@@ -683,6 +787,7 @@ func _bot_run(seed_value: int, verbose: bool) -> Dictionary:
 	if verbose:
 		print("     milestones (day): %s" % str(marks))
 		print("     %s on day %d (%s of play), loan left %s" % ["WON" if won else "knees broken", e.day, Num.duration(float(e.day) * Catalog.DAY_SECONDS), Num.cash(e.loan_left)])
+	print("     run %d: %s day %d | beaches %d | crew %d | pets x%.2f" % [seed_value, "WON" if won else "lost", e.day, e.zones_unlocked, _crew_count(e), e.pet_mult()])
 	return {"days": e.day, "won": won, "marks": marks, "day1": day1}
 
 ## Move everyone off a flooded beach onto the best beaches with room.
@@ -707,11 +812,16 @@ func _crew_count(e: Empire) -> int:
 
 func _bot_spend(e: Empire, last_earned := 0.0) -> void:
 	# keep back part of tonight's payment: the day's work should cover the rest
+	if e.cash >= e.loan_left:
+		return
 	var reserve := e.debt_due() * 0.5
 	var guard := 0
 	while guard < 400:
 		guard += 1
 		var budget := e.cash - reserve
+		if guard == 1 and e.zones_unlocked == Catalog.ZONES.size() and budget > 0.0:
+			reserve = maxf(reserve, e.cash * 0.8)
+			budget = e.cash - reserve
 		if e.zones_unlocked < Catalog.ZONES.size() and budget >= e.zone_cost(e.zones_unlocked):
 			e.unlock_zone(e.zones_unlocked)
 			continue

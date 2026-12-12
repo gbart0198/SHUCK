@@ -3,3 +3,5 @@
 .DS_Store
 tests/out/
 .pi/
+build/
+steam/app_build.vdf

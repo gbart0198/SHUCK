@@ -42,18 +42,25 @@ func _ready() -> void:
 	col.offset_top = 70
 	col.offset_bottom = -50
 	add_child(col)
-	col.add_child(UiKit.title("SHUCK", 112, UiKit.GOLD))
-	var sub := UiKit.tag("AN OYSTER SIMULATOR", UiKit.SAND, 20)
+	var logo := TextureRect.new()
+	logo.texture = load("res://art/wordmark.svg")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size = Vector2(406, 102)
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(logo)
+	var sub := UiKit.note("One rake. One trillion in debt.", 34, UiKit.SAND)
 	col.add_child(sub)
-	var w := UiKit.wave(UiKit.BORDER, 14)
+	var w := UiKit.rule(Color(UiKit.SAND, 0.35))
 	w.size_flags_horizontal = Control.SIZE_FILL
-	w.custom_minimum_size = Vector2(COL_W, 14)
+	w.custom_minimum_size = Vector2(COL_W, 1)
 	col.add_child(w)
 	col.add_child(UiKit.spacer(0, 18))
 	holder = UiKit.vbox(10)
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(holder)
-	var hint := UiKit.label("v0.9  ·  Esc goes back", 14, UiKit.MUTED)
+	var hint := UiKit.Hint.new(22, UiKit.MUTED)
+	hint.show_text("v1.0   ·   [%s] Back   ·   Made with Godot" % Settings.back_key())
 	col.add_child(hint)
 	show_page("main")
 
@@ -91,7 +98,7 @@ func _main() -> void:
 	cont.name = "Continue"
 	if saves.is_empty():
 		cont.disabled = true
-		holder.add_child(_detail("No saves yet. Start a New Game."))
+		holder.add_child(_detail("Rake, shuck, build a crew. Pay off the shark."))
 	else:
 		holder.add_child(_detail(_summary(saves[0])))
 	var load_b := _big("Load Save", func() -> void: show_page("load"))
@@ -103,7 +110,7 @@ func _main() -> void:
 	new_b.name = "New"
 	_big("Settings", func() -> void: show_page("settings")).name = "Settings"
 	holder.add_child(UiKit.spacer(0, 8))
-	_big("Quit", func() -> void: quit_requested.emit(), UiKit.RED).name = "Quit"
+	_big("Quit", func() -> void: quit_requested.emit(), UiKit.BTN).name = "Quit"
 
 func _detail(text: String) -> Label:
 	var l := UiKit.label(text, 15, UiKit.MUTED)
@@ -129,7 +136,7 @@ func _page_panel(title_text: String) -> VBoxContainer:
 	holder.add_child(p)
 	var v := UiKit.vbox(10)
 	p.add_child(v)
-	v.add_child(UiKit.title(title_text, 34, UiKit.GOLD))
+	v.add_child(UiKit.title(title_text, 34, UiKit.CREAM))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -137,14 +144,14 @@ func _page_panel(title_text: String) -> VBoxContainer:
 	var body := UiKit.vbox(8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
-	var back := UiKit.button("Back", func() -> void: show_page("main"), 18)
+	var back := UiKit.button("Back", func() -> void: show_page("main"), 18, UiKit.BTN)
 	back.custom_minimum_size = Vector2(160, 44)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	v.add_child(back)
 	return body
 
 func _load() -> void:
-	var body := _page_panel("LOAD SAVE")
+	var body := _page_panel("Load save")
 	var saves := Game.store.list()
 	if saves.is_empty():
 		body.add_child(UiKit.label("No saves yet.", 18, UiKit.MUTED))
@@ -167,12 +174,12 @@ func _load() -> void:
 		var btns := UiKit.vbox(6)
 		btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(btns)
-		var lb := UiKit.button("LOAD", func() -> void:
+		var lb := UiKit.button("Load", func() -> void:
 			if Game.load_slot(slot):
 				started.emit(), 18, UiKit.GREEN)
 		lb.custom_minimum_size = Vector2(140, 40)
 		btns.add_child(lb)
-		var db := UiKit.button("DELETE", func() -> void: pass, 16, UiKit.RED)
+		var db := UiKit.button("Delete", func() -> void: pass, 16, UiKit.RED)
 		db.custom_minimum_size = Vector2(140, 36)
 		db.pressed.connect(func() -> void:
 			if arming == slot:
@@ -180,10 +187,9 @@ func _load() -> void:
 				show_page("load" if Game.has_saves() else "main")
 			else:
 				arming = slot
-				db.text = "CONFIRM?")
+				db.text = "Confirm?")
 		btns.add_child(db)
 
 func _settings() -> void:
-	var body := _page_panel("SETTINGS")
+	var body := _page_panel("Settings")
 	SettingsPage.build(body)
-	body.add_child(UiKit.label("More audio and video options are on the way.", 14, UiKit.MUTED))

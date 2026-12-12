@@ -44,7 +44,7 @@ func tooltip() -> String:
 				return Catalog.zone(zone_i).name
 			if zone_i != e.zones_unlocked:
 				return "LOCKED: unlock %s first" % Catalog.zone(zone_i - 1).name
-			return "%s  ·  click to unlock for %s" % [Catalog.zone(zone_i).name, Num.cash(e.zone_cost(zone_i))]
+			return "%s  ·  %s at dawn in BEACHES" % [Catalog.zone(zone_i).name, Num.cash(e.zone_cost(zone_i))]
 		"bench":
 			return "Shuck Bench: stand here and click to stab"
 		"sell":

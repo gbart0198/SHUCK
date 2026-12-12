@@ -1,128 +1,753 @@
 extends Control
 class_name Hud
-## First-person HUD: crosshair + context prompt, cash, bucket, goal, crew pipeline,
-## a live key legend (follows your bindings), event banners, shuck meter, toasts.
+## Two persistent readouts. All other information is contextual or held behind the ledger key.
 
+const SKIP_HOLD := 1.0
+const STALLS := {"shop": "Tackle & Tools", "crew": "the Hiring Hall", "pets": "the Clam Hatchery", "reshell": "the Pearl Merchant"}
 var avatar: Avatar
-var cash_lbl: Label
-var rate_lbl: Label
-var pearl_lbl: Label
-var shell_lbl: Label
-var rank_lbl: Label
-var goal_panel: PanelContainer
-var goal_lbl: Label
-var crew_panel: PanelContainer
-var crew_lbl: Label
-var crew_mult_lbl: Label
-var bin_bar: UiKit.Bar
-var crate_bar: UiKit.Bar
-var bin_lbl: Label
-var crate_lbl: Label
-var event_lbl: Label
-var zone_lbl: Label
-var prompt_lbl: Label
-var legend: VBoxContainer
-var toasts: VBoxContainer
-var banner_box: VBoxContainer
-var bag_lbl: Label
-var bag_bar: UiKit.Bar
-var meat_val_lbl: Label
-var crew_rate_lbl: Label
-var rank_bar: UiKit.Bar
-var rank_next_lbl: Label
-var shell_icon: Control
-var crew_rows: Dictionary = {}
-var streak_panel: PanelContainer
-var streak_lbl: Label
-var streak_bar: UiKit.Bar
-var streak_next_lbl: Label
-var meat_lbl: Label
-var full_lbl: Label
 var tutorial: Tutorial
-var shown_cash := 0.0
-var cash_pulse := 0.0
-var last_zone := -1
-var zone_t := 0.0
-var font: Font
-var shark_panel: PanelContainer
 var day_lbl: Label
-var clock_lbl: Label
-var day_bar: UiKit.Bar
-var due_lbl: Label
-var togo_lbl: Label
-var hazard_lbl: Label
-var skip_lbl: Label
+var target_lbl: Label
+var end_hint: UiKit.Hint
+var payment: UiKit.Bar
+var value_lbl: Label
+var notice_box: PanelContainer
+var prompt_box: PanelContainer
+var direction: UiKit.Icon
+var distance_lbl: Label
+var bank_lbl: Label
 var skip_bar: UiKit.Bar
 var skip_hold := 0.0
-const SKIP_HOLD := 1.0
+var belt: PanelContainer
+var bag_bar: UiKit.Bar
+var icon_spins: Array[Node3D] = []
+var _spin_kick := [0.0, 0.0]
+var watch: Control
+var prompt_hint: UiKit.Hint
+var bag_lbl: Label
+var meat_lbl: Label
+var ledger: PanelContainer
+var ledger_rows: VBoxContainer
+var ledger_head: Label
+var ledger_keys: HBoxContainer
+var ledger_t := 0.0
+var notice_title: Label
+var tip: PanelContainer
+var tip_title: Label
+var tip_sub: Label
+var tip_lines: VBoxContainer
+var tip_price: Label
+var tip_note: Label
+var tip_act: UiKit.Hint
+var tip_alt: UiKit.Hint
+var tip_item: ShopItem
+var tip_t := 0.0
+var tip_point := Vector2.ZERO
+var ledger_title: Label
+var notice: Label
+var notice_left := 0.0
+var last_zone := -1
+var at_table := false
+var shucking := false
+var rake_fill := 0.0
+var rake_pulse := 0.0
+var bag_before := 0
+var rally_pulse := 0.0
+var bag_pulse := 0.0
+var meat_pulse := 0.0
+var bank_pulse := 0.0
+var last_sale := 0.0
+var sale_left := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiKit.theme()
-	font = UiKit.font()
-	_build_stats()
-	_build_shark()
-	_build_legend()
-	_build_goal()
-	_build_bottom()
-	_build_center()
+	# Time and money live in the off-hand corner: a brass pocket watch and the IOU stub
+	# tied beside the oyster bucket. Nothing floats in the top corners any more.
+	watch = PocketWatch.new()
+	watch.custom_minimum_size = Vector2(150, 160)
+	watch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.anchor(watch, Control.PRESET_BOTTOM_LEFT, Vector2(12, -176))
+	watch.rotation = deg_to_rad(-6.0)
+	add_child(watch)
+	var stub := UiKit.kraft(14)
+	stub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stub.custom_minimum_size = Vector2(198, 0)
+	UiKit.anchor(stub, Control.PRESET_BOTTOM_LEFT, Vector2(168, -24))
+	stub.rotation = deg_to_rad(-2.5)
+	add_child(stub)
+	var column := UiKit.vbox(-4)
+	stub.add_child(column)
+	day_lbl = UiKit.tag("IN YOUR POCKET", UiKit.INK_SOFT, 12)
+	column.add_child(day_lbl)
+	bank_lbl = UiKit.title("", 40, UiKit.MONEY_INK)
+	column.add_child(bank_lbl)
+	target_lbl = UiKit.note("", 25, UiKit.INK)
+	column.add_child(target_lbl)
+	payment = UiKit.bar(UiKit.MONEY_INK, 5)
+	column.add_child(payment)
+	end_hint = UiKit.Hint.new(23, UiKit.INK)
+	column.add_child(end_hint)
+	skip_bar = UiKit.bar(Color("35603f"), 5)
+	column.add_child(skip_bar)
+
+	# What you carry: bare symbols in the bottom-right corner, with a bar for how full the bucket is.
+	belt = PanelContainer.new()
+	belt.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.anchor(belt, Control.PRESET_BOTTOM_RIGHT, Vector2(-28, -26))
+	belt.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	add_child(belt)
+	var tally := UiKit.vbox(2)
+	belt.add_child(tally)
+	var r1 := UiKit.hbox(10)
+	tally.add_child(r1)
+	r1.add_child(_model_icon(_oyster_model(), 62))
+	var fill_col := UiKit.vbox(2)
+	fill_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r1.add_child(fill_col)
+	bag_lbl = _chalk(UiKit.title("", 26, UiKit.CREAM))
+	fill_col.add_child(bag_lbl)
+	bag_bar = UiKit.bar(UiKit.CREAM, 7)
+	bag_bar.custom_minimum_size.x = 110
+	fill_col.add_child(bag_bar)
+	var r2 := UiKit.hbox(10)
+	tally.add_child(r2)
+	r2.add_child(_model_icon(_meat_model(), 62))
+	meat_lbl = _chalk(UiKit.title("", 26, UiKit.CREAM))
+	r2.add_child(meat_lbl)
+	value_lbl = _chalk(UiKit.title("", 24, UiKit.GOLD))
+	value_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r2.add_child(value_lbl)
+	# Announcements: a slip of paper pinned at the top of the screen.
+	notice_box = UiKit.paper(16)
+	UiKit.anchor(notice_box, Control.PRESET_CENTER_TOP, Vector2(0, 26))
+	notice_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(notice_box)
+	var note_row := UiKit.hbox(12)
+	notice_box.add_child(note_row)
+	notice_title = UiKit.title("", 26, UiKit.INK)
+	notice_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	note_row.add_child(notice_title)
+	notice = UiKit.note("", 28, UiKit.INK)
+	note_row.add_child(notice)
+	notice_box.hide()
+
+	# Hints: chalk handwriting straight on the view, with a wooden key tile.
+	prompt_box = PanelContainer.new()
+	prompt_box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	UiKit.anchor(prompt_box, Control.PRESET_CENTER_BOTTOM, Vector2(0, -40))
+	prompt_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(prompt_box)
+	var cue := UiKit.hbox(11)
+	prompt_box.add_child(cue)
+	direction = UiKit.icon("bearing", 30)
+	direction.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cue.add_child(direction)
+	prompt_hint = UiKit.Hint.new(34, UiKit.CREAM, true)
+	cue.add_child(prompt_hint)
+	distance_lbl = _chalk(UiKit.note("", 28, UiKit.SAND))
+	cue.add_child(distance_lbl)
+	prompt_box.hide()
+
+	# Tab: the notebook comes up out of your coat pocket.
+	ledger = UiKit.paper(30)
+	ledger.custom_minimum_size = Vector2(600, 0)
+	UiKit.anchor(ledger, Control.PRESET_CENTER_BOTTOM, Vector2(-300, -36))
+	ledger.rotation = deg_to_rad(-1.5)
+	var lines := Ruled.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ledger.add_child(lines)
+	var page := UiKit.vbox(6)
+	ledger.add_child(page)
+	var top := UiKit.hbox(10)
+	page.add_child(top)
+	ledger_title = UiKit.title("Ledger", 40, UiKit.INK)
+	top.add_child(ledger_title)
+	top.add_child(UiKit.spacer())
+	ledger_head = UiKit.note("", 28, UiKit.INK_SOFT)
+	ledger_head.size_flags_vertical = Control.SIZE_SHRINK_END
+	top.add_child(ledger_head)
+	ledger_rows = UiKit.vbox(0)
+	page.add_child(ledger_rows)
+	page.add_child(UiKit.spacer(0, 6))
+	ledger_keys = UiKit.hbox(7)
+	page.add_child(ledger_keys)
+	ledger.hide()
+	add_child(ledger)
+	# The card pinned to whatever counter item you're looking at.
+	tip = UiKit.paper(16)
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip.custom_minimum_size = Vector2(300, 0)
+	add_child(tip)
+	var tv := UiKit.vbox(0)
+	tip.add_child(tv)
+	tip_sub = UiKit.tag("", UiKit.INK_SOFT, 12)
+	tv.add_child(tip_sub)
+	tip_title = UiKit.title("", 28, UiKit.INK)
+	tv.add_child(tip_title)
+	tip_lines = UiKit.vbox(-4)
+	tv.add_child(tip_lines)
+	tip_price = UiKit.title("", 30, UiKit.MONEY_INK)
+	tv.add_child(tip_price)
+	tip_note = UiKit.note("", 23, UiKit.RUST)
+	tv.add_child(tip_note)
+	tip_act = UiKit.Hint.new(25, UiKit.INK)
+	tv.add_child(tip_act)
+	tip_alt = UiKit.Hint.new(23, UiKit.INK_SOFT)
+	tv.add_child(tip_alt)
+	tip.hide()
 	tutorial = Tutorial.new()
 	tutorial.avatar = avatar
 	add_child(tutorial)
 	Game.toast.connect(push_toast)
 	Game.banner.connect(show_banner)
-	Game.sold.connect(func(_v: float) -> void: cash_pulse = 1.0)
-	Settings.bindings_changed.connect(_fill_legend)
-	shown_cash = Game.empire.cash
+	Game.sold.connect(_on_sale)
+	avatar.raked.connect(_on_raked)
+	avatar.shucked.connect(_on_shucked)
 
-## At Old Gus's table: only the day panel, toasts and banners stay up (the table needs the room).
+func _chalk(l: Label) -> Label:
+	l.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.05, 0.75))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	l.add_theme_constant_override("shadow_outline_size", 6)
+	return l
+
+## A brass pocket watch: the hand sweeps once per working day, the last half
+## minute is painted rust, and it trembles when the shark's money isn't there yet.
+class PocketWatch extends Control:
+	func _process(_dt: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		var e := Game.empire
+		var r := minf(size.x, size.y - 14.0) * 0.43
+		var c := Vector2(size.x * 0.5, size.y - r - 12.0)
+		var frac := clampf(1.0 - e.day_left / Catalog.DAY_SECONDS, 0.0, 1.0)
+		var late := e.day_left <= 30.0 and not e.can_skip_day()
+		if late:
+			c += Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * 1.4
+		var brass := Color("c99a45")
+		var dark := Color("6f4c1d")
+		draw_circle(c + Vector2(4, 6), r + 9.0, Color(0, 0, 0, 0.35))
+		draw_arc(c + Vector2(0, -r - 15.0), 9.0, 0.0, TAU, 24, dark, 5.0, true)
+		draw_arc(c + Vector2(0, -r - 15.0), 9.0, 0.0, TAU, 24, brass, 3.0, true)
+		draw_rect(Rect2(c + Vector2(-6, -r - 12.0), Vector2(12, 8)), brass)
+		draw_circle(c, r + 9.0, dark)
+		draw_circle(c, r + 7.0, brass)
+		draw_arc(c, r + 4.0, PI * 1.1, PI * 1.6, 16, Color(1, 1, 1, 0.35), 2.0, true)
+		draw_circle(c, r, Color("f3ead2"))
+		var start := -PI * 0.5
+		var dusk := 1.0 - 30.0 / Catalog.DAY_SECONDS
+		draw_arc(c, r - 7.0, start + TAU * dusk, start + TAU, 24, Color(UiKit.RUST, 0.85), 6.0, true)
+		draw_arc(c, r - 7.0, start, start + TAU * frac, 48, Color(UiKit.INK, 0.22), 6.0, true)
+		for i in 12:
+			var a := start + TAU * i / 12.0
+			var d := Vector2(cos(a), sin(a))
+			draw_line(c + d * (r - 3.0), c + d * (r - (11.0 if i % 3 == 0 else 7.0)), UiKit.INK, 2.0 if i % 3 == 0 else 1.2, true)
+		var f := UiKit.sign_font()
+		var secs := ceili(e.day_left)
+		var ink := UiKit.RUST if late else UiKit.INK
+		draw_string(f, c + Vector2(-r, -r * 0.18), "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r * 0.42), ink)
+		draw_string(f, c + Vector2(-r, r * 0.62), "Day %d" % e.day, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, int(r * 0.3), UiKit.INK_SOFT)
+		var hand := Vector2(cos(start + TAU * frac), sin(start + TAU * frac))
+		draw_line(c - hand * 8.0, c + hand * (r - 12.0), ink, 3.0, true)
+		draw_circle(c, 4.5, brass)
+		draw_circle(c, 2.0, dark)
+
+## A real little 3D model turning on a turntable, drawn into the HUD (the tally's symbols).
+func _model_icon(model: Node3D, px: int) -> TextureRect:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(px * 2, px * 2)
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("b9c4c8")
+	env.environment.ambient_light_energy = 0.4
+	vp.add_child(env)
+	var key := DirectionalLight3D.new()
+	key.light_color = Color("ffe2b8")
+	key.light_energy = 0.95
+	key.rotation_degrees = Vector3(-50, 35, 0)
+	vp.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color("9fd2e0")
+	rim.light_energy = 0.9
+	rim.rotation_degrees = Vector3(-15, -150, 0)
+	vp.add_child(rim)
+	var cam := Camera3D.new()
+	cam.fov = 36.0
+	cam.position = Vector3(0, 0.78, 1.15)
+	cam.rotation_degrees = Vector3(-32, 0, 0)
+	vp.add_child(cam)
+	var spin := Node3D.new()
+	spin.name = "Spin"
+	vp.add_child(spin)
+	spin.add_child(model)
+	icon_spins.append(spin)
+	var t := TextureRect.new()
+	t.texture = vp.get_texture()
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return t
+
+func _oyster_model() -> Node3D:
+	var z := Catalog.zone(0)
+	var m := MeshFactory.oyster((z.shell as Color).darkened(0.05), z.meat, false)
+	m.scale = Vector3.ONE * 0.8
+	m.position.y = -0.05
+	return m
+
+## A shucked oyster: the meat sitting in its bottom shell.
+func _meat_model() -> Node3D:
+	var z := Catalog.zone(0)
+	var n := Node3D.new()
+	var shell := MeshFactory.shell(0.52, 0.66, 0.16, (z.shell as Color).darkened(0.2), true)
+	shell.scale = Vector3(1.0, -0.42, 1.25)
+	n.add_child(shell)
+	var meat := MeshFactory.meat_blob((z.meat as Color).lerp(Color("e5a58a"), 0.35))
+	meat.scale = Vector3(1.5, 1.0, 1.6)
+	meat.position.y = 0.06
+	n.add_child(meat)
+	n.scale = Vector3.ONE * 0.84
+	return n
+
+## Faint blue rules and a red margin, like a pocket notebook.
+class Ruled extends Control:
+	func _draw() -> void:
+		var y := 64.0
+		while y < size.y - 8.0:
+			draw_line(Vector2(6, y), Vector2(size.x - 6, y), Color(0.35, 0.5, 0.65, 0.22), 1.0)
+			y += 31.0
+		draw_line(Vector2(22, 0), Vector2(22, size.y), Color(0.75, 0.3, 0.25, 0.35), 1.5)
+
+func _on_raked(progress: float) -> void:
+	rake_fill = progress
+	rake_pulse = 1.0
+
+func _on_shucked(result: Dictionary) -> void:
+	if result.opened:
+		_spin_kick[1] = 1.0
+	if result.get("rally", false):
+		rally_pulse = 1.2
+	if result.opened:
+		meat_pulse = 1.0
+
+func _on_sale(amount: float, hand_sale: bool) -> void:
+	# Standing on a dock can drain the crew's crates once a second. Give the
+	# full receipt only to a delivery, never a stream of tiny automatic sales.
+	if hand_sale:
+		last_sale = amount
+		sale_left = 2.15
+		bank_pulse = 1.0
+
+func _pulse(label: Control, strength: float) -> void:
+	label.pivot_offset = label.size * 0.5
+	label.scale = Vector2.ONE * (1.0 + 0.13 * sin(PI * strength) * strength)
+
+func _feedback(dt: float, e: Empire) -> void:
+	if e.bag_count() > bag_before:
+		bag_pulse = 1.0
+		_spin_kick[0] = 1.0
+	bag_before = e.bag_count()
+	rally_pulse = maxf(0.0, rally_pulse - dt)
+	bag_pulse = maxf(0.0, bag_pulse - dt * 3.8)
+	meat_pulse = maxf(0.0, meat_pulse - dt * 3.8)
+	for i in icon_spins.size():
+		_spin_kick[i] = maxf(0.0, float(_spin_kick[i]) - dt * 2.5)
+		icon_spins[i].rotation.y += dt * (0.5 + 9.0 * float(_spin_kick[i]))
+		icon_spins[i].position.y = 0.04 * sin(PI * float(_spin_kick[i]))
+	bank_pulse = maxf(0.0, bank_pulse - dt * 2.4)
+	rake_pulse = maxf(0.0, rake_pulse - dt * (3.5 if rake_fill >= 1.0 else 1.5))
+	_pulse(bag_lbl, bag_pulse)
+	_pulse(meat_lbl, meat_pulse)
+	_pulse(bank_lbl, bank_pulse)
+	meat_lbl.add_theme_color_override("font_color", UiKit.CREAM.lerp(UiKit.GOLD, meat_pulse))
+
+func _draw_rake(c: Vector2) -> void:
+	var done := rake_fill >= 1.0
+	var radius := 16.0 + (11.0 * (1.0 - rake_pulse) if done else 3.0 * rake_pulse)
+	var alpha := minf(1.0, rake_pulse * 3.0)
+	var start := -PI * 0.5
+	draw_arc(c, radius, start, start + TAU, 48, Color(0.03, 0.05, 0.05, alpha * 0.55), 6.0, true)
+	draw_arc(c, radius, start, start + TAU * rake_fill, 48, Color(UiKit.GOLD if done else UiKit.CREAM, alpha), 3.5, true)
+
+func _cam() -> Camera3D:
+	return get_viewport().get_camera_3d()
+
+## Pin a card above whatever counter item the crosshair rests on, with a thread down to it.
+func _update_tip(dt: float) -> void:
+	var item: ShopItem = null
+	if avatar.input_enabled and is_instance_valid(avatar.hovered) and avatar.hovered is ShopItem:
+		item = avatar.hovered as ShopItem
+	var cam := _cam()
+	if item == null or not item.available() or cam == null or cam.is_position_behind(item.tip_anchor()):
+		tip.hide()
+		tip_item = null
+		return
+	tip_t -= dt
+	if item != tip_item or tip_t <= 0.0:
+		if item != tip_item:
+			tip.modulate.a = 0.0
+			Sfx.play("tick", -18.0, 1.6)
+		tip_item = item
+		tip_t = 0.15
+		_fill_tip(item.info())
+	tip.modulate.a = minf(1.0, tip.modulate.a + dt * 8.0)
+	var p := cam.unproject_position(item.tip_anchor())
+	var sz := tip.get_combined_minimum_size()
+	tip.size = sz
+	var r := get_viewport_rect()
+	tip.position = Vector2(clampf(p.x - sz.x * 0.5, 12.0, r.size.x - sz.x - 12.0), clampf(p.y - sz.y - 46.0, 12.0, r.size.y - sz.y - 12.0))
+	tip_point = p
+	tip.show()
+
+func _fill_tip(d: Dictionary) -> void:
+	var can := bool(d.get("can", false))
+	tip_title.text = str(d.get("title", ""))
+	tip_sub.text = str(d.get("sub", ""))
+	tip_sub.visible = tip_sub.text != ""
+	for c in tip_lines.get_children():
+		tip_lines.remove_child(c)
+		c.queue_free()
+	for line in d.get("lines", []):
+		var l := UiKit.note(str(line), 23, UiKit.INK_SOFT)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 300
+		tip_lines.add_child(l)
+	tip_price.text = str(d.get("price", ""))
+	tip_price.visible = tip_price.text != ""
+	tip_price.add_theme_color_override("font_color", UiKit.MONEY_INK if can else UiKit.INK_SOFT)
+	tip_note.text = str(d.get("note", ""))
+	tip_note.visible = tip_note.text != ""
+	var act := str(d.get("act", ""))
+	tip_act.visible = act != ""
+	if act != "":
+		tip_act.show_text("[%s] %s" % [Settings.key("interact"), act], UiKit.INK if can else Color(UiKit.INK, 0.45))
+	var alt := str(d.get("alt", ""))
+	tip_alt.visible = alt != ""
+	if alt != "":
+		tip_alt.show_text("[%s] %s" % [Settings.key("use"), alt])
+
+
+## Dawn: the clock waits while you walk the stalls.
+func _dawn_view(e: Empire) -> void:
+	bank_lbl.text = Num.cash(e.cash)
+	target_lbl.text = "owed tonight: %s" % Num.cash(e.debt_due())
+	target_lbl.add_theme_color_override("font_color", UiKit.INK)
+	payment.set_value(clampf(e.cash / maxf(1.0, e.debt_due()), 0, 1))
+	end_hint.visible = avatar.input_enabled
+	end_hint.show_text("Hold [%s] to start day %d" % [Settings.key("end_day"), e.day])
+	skip_bar.visible = skip_hold > 0.01
+	skip_bar.set_value(skip_hold / SKIP_HOLD)
+	belt.hide()
+	ledger.hide()
+	notice_left = maxf(0.0, notice_left - get_process_delta_time())
+	notice_box.visible = avatar.input_enabled and notice_left > 0
+	notice_box.modulate.a = minf(1.0, notice_left * 3.0)
+	direction.hide()
+	distance_lbl.hide()
+	var text := ""
+	if avatar.input_enabled and not tip.visible:
+		if avatar.counter != "":
+			text = "Look over the goods   ·   [%s] Step back" % Settings.key("use")
+		elif avatar.station != null and STALLS.has(avatar.station.kind):
+			text = "[%s] Step up to %s" % [Settings.key("use"), STALLS[avatar.station.kind]]
+		else:
+			text = "[%s] Your IOU and crew placement" % Settings.key("ledger")
+	prompt_box.visible = text != ""
+	if text != "":
+		prompt_hint.show_text(text, UiKit.CREAM)
+		_center(prompt_box)
+		prompt_box.offset_bottom = -30
+		prompt_box.offset_top = prompt_box.offset_bottom - prompt_box.get_combined_minimum_size().y
+func _center(strip: PanelContainer) -> void:
+	var half := strip.get_combined_minimum_size().x * 0.5
+	strip.offset_left = -half
+	strip.offset_right = half
+
+func _set_prompt(receipt: bool) -> void:
+	if tip.visible:
+		prompt_box.hide()
+		return
+	direction.hide()
+	distance_lbl.hide()
+	var text := _prompt()
+	prompt_box.visible = not text.is_empty()
+	prompt_hint.show_text(text, UiKit.GOLD if receipt else UiKit.CREAM)
+	_pulse(prompt_hint, bank_pulse if receipt else 0.0)
+	_center(prompt_box)
+	prompt_box.offset_bottom = -30
+	prompt_box.offset_top = prompt_box.offset_bottom - prompt_box.get_combined_minimum_size().y
+
 func minimal(on: bool) -> void:
-	for c in get_children():
-		if c is Control and c != shark_panel and c != toasts and c != banner_box and c != tutorial:
-			(c as Control).visible = not on
-	if not on:
-		tutorial.visible = true
+	at_table = on
+	tutorial.visible = not on
 
-## Top-centre: the day, the clock, and what the shark wants tonight (and how far you are from it).
-func _build_shark() -> void:
-	shark_panel = UiKit.panel(UiKit.HUD_BG, UiKit.RED.darkened(0.45))
-	shark_panel.custom_minimum_size = Vector2(460, 0)
-	UiKit.anchor(shark_panel, Control.PRESET_CENTER_TOP, Vector2(-230, 16))
-	shark_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shark_panel)
-	var v := UiKit.vbox(3)
-	shark_panel.add_child(v)
-	var top := UiKit.hbox(8)
-	v.add_child(top)
-	day_lbl = UiKit.tag("", UiKit.SAND, 16)
-	day_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(day_lbl)
-	top.add_child(UiKit.spacer())
-	clock_lbl = UiKit.title("", 30, UiKit.CREAM)
-	top.add_child(clock_lbl)
-	day_bar = UiKit.bar(UiKit.SAND, 6)
-	v.add_child(day_bar)
-	var mid := UiKit.hbox(8)
-	v.add_child(mid)
-	due_lbl = UiKit.label("", 17, UiKit.CREAM)
-	mid.add_child(due_lbl)
-	mid.add_child(UiKit.spacer())
-	togo_lbl = UiKit.title("", 20, UiKit.RED)
-	mid.add_child(togo_lbl)
-	skip_lbl = UiKit.label("", 14, UiKit.GREEN)
-	v.add_child(skip_lbl)
-	skip_bar = UiKit.bar(UiKit.GREEN, 4)
-	v.add_child(skip_bar)
-	hazard_lbl = UiKit.label("", 14, UiKit.ORANGE)
-	hazard_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hazard_lbl.custom_minimum_size = Vector2(430, 0)
-	v.add_child(hazard_lbl)
+func push_toast(text: String, color: Color) -> void:
+	if not visible or at_table:
+		return
+	notice_title.hide()
+	notice.text = text
+	notice.add_theme_color_override("font_color", _ink(color))
+	_center(notice_box)
+	if not notice_box.visible or notice_left <= 0.3:
+		notice_box.show()
+		UiKit.drop_in(notice_box, Vector2(0, -50), randf_range(-1.5, 1.5))
+	notice_left = 2.3
+
+## Chalk colours become the matching ink on paper.
+func _ink(c: Color) -> Color:
+	if c.is_equal_approx(UiKit.GOLD):
+		return UiKit.MONEY_INK
+	if c.is_equal_approx(UiKit.RED):
+		return UiKit.RUST
+	if c.is_equal_approx(UiKit.GREEN):
+		return Color("35603f")
+	return UiKit.INK
+
+func show_banner(title: String, subtitle: String, color: Color) -> void:
+	push_toast(subtitle, UiKit.CREAM)
+	if notice_left > 0.0:
+		notice_title.text = title.capitalize() if title == title.to_upper() else title
+		notice_title.add_theme_color_override("font_color", _ink(color))
+		notice_title.show()
+		notice_left = 3.0
+		_center(notice_box)
+
+func _show_ledger(e: Empire) -> void:
+	ledger_head.text = "Day %d  ·  %s" % [e.day, e.rank_name()]
+	for c in ledger_rows.get_children():
+		ledger_rows.remove_child(c)
+		c.queue_free()
+	_ledger_section("Purse")
+	_ledger_line("In the bank", Num.cash(e.cash), UiKit.MONEY_INK)
+	_ledger_line("Pearls", str(e.pearls), UiKit.INK)
+	if e.shells > 0:
+		_ledger_line("Golden shells", str(e.shells), UiKit.MONEY_INK)
+	_ledger_line("Still owed in total", Num.cash(e.loan_left), UiKit.INK_SOFT)
+	_ledger_section("Tonight")
+	_ledger_line("The shark's cut", Num.cash(e.debt_due()), Color("35603f") if e.can_skip_day() else UiKit.RUST)
+	var order := "Delivered!" if e.hand_delivered >= Catalog.ORDER_SIZE else "%d / %d meat  ·  %s tip" % [e.hand_delivered, Catalog.ORDER_SIZE, Num.cash(e.order_tip())]
+	_ledger_line("Kitchen order", order, Color("35603f") if e.hand_delivered >= Catalog.ORDER_SIZE else UiKit.INK)
+	if not e.crew.is_empty():
+		_ledger_section("Crew  ·  %s a minute" % Num.cash(e.passive_income() * 60.0))
+		var asg := e.assignment()
+		for c in Catalog.CREW:
+			var id := str(c.id)
+			if e.owned(id) == 0:
+				continue
+			var working := 0.0
+			for z in e.zones_unlocked:
+				working += float(asg[id][z]) * e.hazard_mult(id, z)
+			var rate := e.unit_rate(id) * e.crew_mult() * working
+			_ledger_line("%s  %d / %d" % [c.name, e.owned(id), e.total_slots(id)], Num.rate(rate) if rate > 0 else "Idle", UiKit.INK if rate > 0 else UiKit.INK_SOFT)
+		_ledger_line("Bins  ·  crates", "%s  ·  %s" % [Num.short(e.bin_total()), Num.short(e.crate_total())], UiKit.INK)
+		if e.rally_left > 0:
+			_ledger_line("All hands!", "+50%%  ·  %ds" % ceili(e.rally_left), Color("35603f"))
+	var notes: Array = []
+	for h in e.hazards:
+		if not h.get("paid", false):
+			notes.append([e.hazard_text(h), UiKit.RUST])
+	if e.event_id != "":
+		notes.append(["%s  ·  %ds left" % [e.event_id.capitalize(), ceili(e.event_left)], UiKit.MONEY_INK])
+	if not notes.is_empty():
+		_ledger_section("On the water")
+		for n in notes:
+			_ledger_note(str(n[0]), n[1])
+	_ledger_section("Next")
+	_ledger_note(e.next_goal(), UiKit.INK)
+
+func _ledger_keys() -> void:
+	for c in ledger_keys.get_children():
+		ledger_keys.remove_child(c)
+		c.queue_free()
+	for k in [["menu_map", "Map"], ["", "Pause"]]:
+		var cap := UiKit.input_icon(k[0], 38) if k[0] != "" else UiKit.name_icon(Settings.pause_key(), 38)
+		ledger_keys.add_child(cap)
+		ledger_keys.add_child(UiKit.note(k[1], 24, UiKit.INK_SOFT))
+		ledger_keys.add_child(UiKit.spacer(4))
+
+func _ledger_section(text: String) -> void:
+	var l := UiKit.title(text, 22, UiKit.INK)
+	if ledger_rows.get_child_count() > 0:
+		ledger_rows.add_child(UiKit.spacer(0, 6))
+	ledger_rows.add_child(l)
+
+func _ledger_line(name: String, value: String, color: Color) -> void:
+	var row := UiKit.hbox(8)
+	ledger_rows.add_child(row)
+	row.add_child(UiKit.spacer(12, 0))
+	row.get_child(0).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	row.add_child(UiKit.note(name, 26, UiKit.INK))
+	row.add_child(UiKit.spacer())
+	row.add_child(UiKit.note(value, 27, color))
+
+func _ledger_note(text: String, color: Color) -> void:
+	var l := UiKit.note(text, 25, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 520
+	ledger_rows.add_child(l)
+## Everything the ledger currently says, for tests.
+func ledger_text() -> String:
+	var parts: Array[String] = []
+	for l in ledger_rows.find_children("*", "Label", true, false):
+		parts.append((l as Label).text)
+	return "\n".join(parts)
+func _process(dt: float) -> void:
+	if not visible or avatar == null:
+		return
+	var e := Game.empire
+	_skip_input(e, dt)
+	_update_tip(dt)
+	if e.phase == "prep":
+		_dawn_view(e)
+		queue_redraw()
+		return
+	if e.phase != "work":
+		return
+	_feedback(dt, e)
+	var seconds := ceili(e.day_left)
+	var covered := e.can_skip_day()
+	bank_lbl.text = Num.cash(e.cash)
+	target_lbl.text = "of %s due tonight" % Num.cash(e.debt_due()) if not covered else "Paid up for tonight!"
+	target_lbl.add_theme_color_override("font_color", Color("35603f") if covered else UiKit.INK)
+	payment.set_value(clampf(e.cash / maxf(1.0, e.debt_due()), 0, 1))
+	end_hint.visible = covered and not at_table
+	end_hint.show_text("Hold [%s] to call it a day" % Settings.key("end_day"))
+	skip_bar.visible = skip_hold > 0.01
+	skip_bar.set_value(skip_hold / SKIP_HOLD)
+
+	var reading := avatar.input_enabled and Input.is_action_pressed("ledger")
+	ledger.visible = reading
+	if reading:
+		if ledger_t <= 0.0:
+			_ledger_keys()
+			_show_ledger(e)
+			var tall := ledger.get_combined_minimum_size().y
+			ledger.offset_bottom = -36
+			ledger.offset_top = -36 - tall
+			UiKit.drop_in(ledger, Vector2(0, 160), -1.5)
+			Sfx.play("swing", -12.0, 1.4)
+		ledger_t -= dt
+		if ledger_t <= 0.0:
+			ledger_t = 0.3
+			_show_ledger(e)
+	else:
+		ledger_t = 0.0
+	var playing := not at_table and not reading and avatar.input_enabled
+	shucking = playing and avatar.station != null and avatar.station.kind == "bench" and e.has_oysters()
+	belt.visible = playing and (e.has_oysters() or e.meat_count > 0)
+	bag_lbl.text = "%d / %d" % [e.bag_count(), e.bag_capacity()]
+	bag_lbl.add_theme_color_override("font_color", UiKit.RED if e.bag_full() else UiKit.CREAM)
+	var bar_col := UiKit.RED if e.bag_full() else UiKit.CREAM
+	if bag_bar.fill != bar_col:
+		bag_bar.fill = bar_col
+		bag_bar.queue_redraw()
+	bag_bar.set_value(float(e.bag_count()) / maxf(1.0, float(e.bag_capacity())))
+	meat_lbl.text = str(e.meat_count)
+	value_lbl.visible = e.meat_count > 0
+	value_lbl.text = Num.cash(e.meat_value * e.cash_mult())
+	belt.offset_left = belt.offset_right - belt.get_combined_minimum_size().x
+	sale_left = maxf(0.0, sale_left - dt)
+	var zone := WorldBuilder.zone_at(avatar.global_position.x)
+	if zone != last_zone:
+		if last_zone >= 0:
+			push_toast(Catalog.zone(zone).name, UiKit.CREAM)
+		last_zone = zone
+	notice_left = maxf(0.0, notice_left - dt)
+	notice_box.visible = playing and notice_left > 0
+	notice_box.modulate.a = minf(1.0, notice_left * 3.0)
+	if playing:
+		_set_prompt(sale_left > 0.0 and not shucking and not avatar.focus_lost)
+	elif at_table and not tip.visible:
+		direction.hide()
+		distance_lbl.hide()
+		var at_stall := avatar.counter != ""
+		prompt_hint.show_text(("Look over the goods   ·   [%s] Step back" if at_stall else "Pick a game, a stake or a card   ·   [%s] Leave the table") % Settings.key("use"), UiKit.CREAM)
+		prompt_box.show()
+		_center(prompt_box)
+		prompt_box.offset_bottom = -30
+		prompt_box.offset_top = prompt_box.offset_bottom - prompt_box.get_combined_minimum_size().y
+	else:
+		prompt_box.hide()
+	queue_redraw()
+
+func _prompt() -> String:
+	var e := Game.empire
+	var act := Settings.key("interact")
+	var use := Settings.key("use")
+	if avatar.focus_lost:
+		return "[A] Resume control" if Settings.pad_active else "Click to resume control"
+	if shucking:
+		return "[%s] Tap when the marker hits gold" % act if e.perfect_streak == 0 else ""
+	if sale_left > 0.0:
+		var detail := "Order %d / %d" % [e.hand_delivered, Catalog.ORDER_SIZE]
+		if e.can_skip_day():
+			detail = "Tonight’s payment covered"
+		elif e.hand_delivered >= Catalog.ORDER_SIZE:
+			detail = "%s left for tonight" % Num.cash(e.debt_short())
+		var settle := clampf((2.15 - sale_left) / 0.28, 0.0, 1.0)
+		var shown := last_sale * (1.0 - pow(1.0 - settle, 3.0))
+		return "+%s   ·   %s" % [Num.cash(shown), detail]
+	var st := avatar.station
+	if st != null:
+		match st.kind:
+			"bin":
+				return "[%s] Deposit bucket" % act if e.has_oysters() else "Dock Bin"
+			"shop", "crew", "pets", "reshell":
+				return "[%s] Step up to %s" % [use, STALLS.get(st.kind, "the counter")]
+			"gamble":
+				return "[%s] Sit with Old Gus" % use if e.gamble_max() >= 1 else "Old Gus wants to see some cash first."
+			"gate":
+				if not e.can_enter(st.zone_i):
+					return "%s   ·   %s at dawn" % [Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
+	if e.bag_full() or (e.has_oysters() and avatar.position.z > -1.0):
+		return _bearing("Shucking bench", 14.0)
+	if not e.has_oysters() and e.meat_count > 0:
+		return _bearing("Sell dock", 24.0)
+	if tutorial.active:
+		return tutorial.hint
+	if is_instance_valid(avatar.hovered) and avatar.hovered is OysterPickup and not avatar.holding:
+		return "[%s] Rake %s" % [act, Catalog.zone((avatar.hovered as OysterPickup).zone_i).oyster]
+	if e.flooded(WorldBuilder.zone_at(avatar.position.x)):
+		return "Flooded   ·   [%s] Travel" % Settings.key("menu_map")
+	return ""
+
+## Guide the turn back inland without a minimap or a floating world marker.
+func _bearing(place: String, local_x: float) -> String:
+	var zone := WorldBuilder.zone_at(avatar.global_position.x)
+	var target := Vector3(WorldBuilder.zone_x(zone) + local_x, avatar.global_position.y, 6)
+	var offset := avatar.to_local(target)
+	var angle := atan2(offset.x, -offset.z)
+	direction.show()
+	direction.heading = angle
+	direction.queue_redraw()
+	distance_lbl.show()
+	distance_lbl.text = "%d m" % ceili(offset.length())
+	return place
 
 func _skip_input(e: Empire, dt: float) -> void:
-	var held := avatar != null and avatar.input_enabled and e.phase == "work" and InputMap.has_action("end_day") and Input.is_action_pressed("end_day")
+	var held := avatar != null and avatar.input_enabled and not at_table and e.phase in ["work", "prep"] and InputMap.has_action("end_day") and Input.is_action_pressed("end_day")
 	if not held:
 		skip_hold = 0.0
+		return
+	if e.phase == "prep":
+		skip_hold += dt
+		if skip_hold >= SKIP_HOLD:
+			skip_hold = 0.0
+			Game.start_day()
 		return
 	if not e.can_skip_day():
 		if skip_hold == 0.0:
@@ -134,478 +759,85 @@ func _skip_input(e: Empire, dt: float) -> void:
 		skip_hold = 0.0
 		Game.skip_day()
 
-func _update_shark(e: Empire) -> void:
-	var left := e.day_left
-	var m := int(ceil(left)) / 60
-	var s := int(ceil(left)) % 60
-	match e.phase:
-		"prep":
-			day_lbl.text = "DAWN  ·  DAY %d" % e.day
-			clock_lbl.text = "%d:%02d" % [int(Catalog.DAY_SECONDS) / 60, int(Catalog.DAY_SECONDS) % 60]
-		"work":
-			day_lbl.text = "DAY %d  ·  %s" % [e.day, "NIGHTFALL SOON" if left < 30.0 else ("EVENING" if left < Catalog.DAY_SECONDS * 0.5 else "WORKING")]
-			clock_lbl.text = "%d:%02d" % [m, s]
-		_:
-			day_lbl.text = "NIGHT"
-			clock_lbl.text = "0:00"
-	var hurry := e.phase == "work" and left < 30.0
-	var pulse := 0.5 + 0.5 * absf(sin(Time.get_ticks_msec() * 0.008))
-	clock_lbl.add_theme_color_override("font_color", UiKit.CREAM.lerp(UiKit.RED, pulse) if hurry else UiKit.CREAM)
-	day_bar.set_value(clampf(left / Catalog.DAY_SECONDS, 0.0, 1.0))
-	due_lbl.text = "Tonight the shark wants %s" % Num.cash(e.debt_due())
-	var short := e.debt_short()
-	if short > 0.0:
-		togo_lbl.text = "%s to go" % Num.cash(short)
-		togo_lbl.add_theme_color_override("font_color", UiKit.RED.lerp(UiKit.CREAM, 0.0 if not hurry else pulse * 0.5))
-	else:
-		togo_lbl.text = "COVERED"
-		togo_lbl.add_theme_color_override("font_color", UiKit.GREEN)
-	var parts: Array[String] = []
-	for h in e.hazards:
-		var d := Catalog.hazard(str(h.id))
-		var where := ""
-		if int(h.zone) >= 0:
-			where = " (%s)" % Catalog.zone(int(h.zone)).name
-		elif str(h.crew) != "":
-			where = " (%ss)" % Catalog.crew(str(h.crew)).name
-		parts.append(str(d.name).capitalize() + where + (" sorted" if bool(h.get("paid", false)) else ""))
-	# hold-to-skip: covered → call it a day, the crew finish the clock
-	var can_skip := e.can_skip_day()
-	skip_lbl.visible = can_skip
-	skip_bar.visible = can_skip and skip_hold > 0.0
-	if can_skip:
-		skip_lbl.text = "Hold [%s] to call it a day. The crew work out the rest of the clock." % Settings.key("end_day")
-		skip_bar.set_value(skip_hold / SKIP_HOLD)
-	hazard_lbl.text = ("Today: " + "  ·  ".join(parts)) if not parts.is_empty() else ""
-	hazard_lbl.visible = not parts.is_empty()
-
-## Top-left purse: cash, cash per minute, rank + progress to the next, pearls and Golden Shells.
-func _build_stats() -> void:
-	var p := UiKit.panel(UiKit.HUD_BG)
-	p.custom_minimum_size = Vector2(300, 0)
-	p.position = Vector2(24, 20)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(p)
-	var v := UiKit.vbox(4)
-	p.add_child(v)
-	var top := UiKit.hbox(10)
-	v.add_child(top)
-	top.add_child(UiKit.icon("coin", 30))
-	cash_lbl = UiKit.title("$0", 38, UiKit.GOLD)
-	top.add_child(cash_lbl)
-	var rates := UiKit.hbox(10)
-	v.add_child(rates)
-	rate_lbl = UiKit.label("", 16, UiKit.GREEN)
-	rates.add_child(rate_lbl)
-	crew_rate_lbl = UiKit.label("", 14, UiKit.MUTED)
-	crew_rate_lbl.size_flags_vertical = Control.SIZE_SHRINK_END
-	rates.add_child(crew_rate_lbl)
-	v.add_child(UiKit.spacer(0, 2))
-	var rank_row := UiKit.hbox(8)
-	v.add_child(rank_row)
-	rank_lbl = UiKit.tag("", UiKit.ORANGE, 17)
-	rank_row.add_child(rank_lbl)
-	rank_bar = UiKit.bar(UiKit.ORANGE, 6)
-	v.add_child(rank_bar)
-	rank_next_lbl = UiKit.label("", 13, UiKit.MUTED)
-	v.add_child(rank_next_lbl)
-	var chips := UiKit.hbox(8)
-	v.add_child(chips)
-	chips.add_child(UiKit.icon("pearl", 18))
-	pearl_lbl = UiKit.label("0", 16, UiKit.CREAM)
-	chips.add_child(pearl_lbl)
-	chips.add_child(UiKit.spacer(8, 0))
-	shell_icon = UiKit.icon("shell", 18)
-	chips.add_child(shell_icon)
-	shell_lbl = UiKit.label("", 16, UiKit.GOLD)
-	chips.add_child(shell_lbl)
-
-func _build_legend() -> void:
-	var p := UiKit.panel(Color(UiKit.HUD_BG, 0.6))
-	UiKit.anchor(p, Control.PRESET_BOTTOM_LEFT, Vector2(24, -24))
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(p)
-	legend = UiKit.vbox(4)
-	p.add_child(legend)
-	_fill_legend()
-
-func _fill_legend() -> void:
-	for c in legend.get_children():
-		c.queue_free()
-	var rows := [["menu_shop", "Shop"], ["menu_crew", "Crew"], ["menu_pets", "Pets"], ["menu_reshell", "Re-Shell"], ["menu_map", "Map"], ["", "Pause"]]
-	for r in rows:
-		var h := UiKit.hbox(8)
-		h.add_child(UiKit.keycap("Esc" if r[0] == "" else Settings.key(r[0]), 13))
-		h.add_child(UiKit.label(r[1], 14, UiKit.MUTED))
-		legend.add_child(h)
-
-## Top-right column: NEXT UP, then THE OPERATION (one row per crew type you own).
-func _build_goal() -> void:
-	var col := UiKit.vbox(10)
-	col.custom_minimum_size = Vector2(400, 0)
-	UiKit.anchor(col, Control.PRESET_TOP_RIGHT, Vector2(-424, 20))
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(col)
-	goal_panel = UiKit.panel(UiKit.HUD_BG, UiKit.ORANGE.darkened(0.35))
-	goal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(goal_panel)
-	var v := UiKit.vbox(2)
-	goal_panel.add_child(v)
-	v.add_child(UiKit.tag("NEXT UP", UiKit.ORANGE, 14))
-	goal_lbl = UiKit.label("", 16)
-	goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	goal_lbl.custom_minimum_size = Vector2(370, 0)
-	v.add_child(goal_lbl)
-	crew_panel = UiKit.panel(UiKit.HUD_BG)
-	crew_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(crew_panel)
-	var cv := UiKit.vbox(4)
-	crew_panel.add_child(cv)
-	var head := UiKit.hbox(8)
-	cv.add_child(head)
-	head.add_child(UiKit.tag("THE OPERATION", UiKit.GOLD, 14))
-	head.add_child(UiKit.spacer())
-	crew_mult_lbl = UiKit.label("", 14, UiKit.GOLD)
-	head.add_child(crew_mult_lbl)
-	for c in Catalog.CREW:
-		var row := UiKit.hbox(8)
-		cv.add_child(row)
-		row.add_child(UiKit.icon("spark" if bool(c.robot) else "crew", 16))
-		var name := UiKit.label(str(c.name), 15, UiKit.CREAM)
-		name.custom_minimum_size = Vector2(130, 0)
-		row.add_child(name)
-		var count := UiKit.label("", 15, UiKit.MUTED)
-		count.custom_minimum_size = Vector2(80, 0)
-		row.add_child(count)
-		var rate := UiKit.label("", 15, UiKit.SAND)
-		rate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(rate)
-		crew_rows[str(c.id)] = [row, count, rate]
-	cv.add_child(UiKit.spacer(0, 2))
-	for which in ["bin", "crate"]:
-		var row := UiKit.hbox(10)
-		cv.add_child(row)
-		row.add_child(UiKit.icon("oyster" if which == "bin" else "meat", 16))
-		var l := UiKit.label("", 14, UiKit.MUTED)
-		l.custom_minimum_size = Vector2(170, 0)
-		row.add_child(l)
-		var b := UiKit.bar(UiKit.BLUE if which == "bin" else UiKit.PINK, 8)
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(b)
-		if which == "bin":
-			bin_lbl = l
-			bin_bar = b
-		else:
-			crate_lbl = l
-			crate_bar = b
-	crew_lbl = UiKit.label("", 14, UiKit.GREEN)
-	cv.add_child(crew_lbl)
-
-## Bottom belt: what you're carrying (oysters + meat) and, while it's going, your PERFECT streak.
-func _build_bottom() -> void:
-	var col := UiKit.vbox(6)
-	col.custom_minimum_size = Vector2(600, 0)
-	col.alignment = BoxContainer.ALIGNMENT_END
-	UiKit.anchor(col, Control.PRESET_CENTER_BOTTOM, Vector2(-300, -20))
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(col)
-	full_lbl = UiKit.tag("BUCKET FULL  ·  SHUCK IT AT A BENCH", UiKit.RED, 18)
-	full_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(full_lbl)
-	streak_panel = UiKit.panel(Color(UiKit.HUD_BG, 0.85), UiKit.GOLD.darkened(0.45))
-	streak_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(streak_panel)
-	var sh := UiKit.hbox(10)
-	streak_panel.add_child(sh)
-	sh.add_child(UiKit.icon("spark", 22))
-	streak_lbl = UiKit.title("", 20, UiKit.GOLD)
-	sh.add_child(streak_lbl)
-	streak_bar = UiKit.bar(UiKit.GOLD, 8)
-	streak_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sh.add_child(streak_bar)
-	streak_next_lbl = UiKit.label("", 14, UiKit.MUTED)
-	sh.add_child(streak_next_lbl)
-	var belt := UiKit.panel(UiKit.HUD_BG)
-	belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(belt)
-	var h := UiKit.hbox(16)
-	belt.add_child(h)
-	var left := UiKit.vbox(4)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(left)
-	var lt := UiKit.hbox(8)
-	left.add_child(lt)
-	lt.add_child(UiKit.icon("oyster", 22))
-	lt.add_child(UiKit.tag("BUCKET", UiKit.SAND, 14))
-	lt.add_child(UiKit.spacer())
-	bag_lbl = UiKit.label("", 17, UiKit.CREAM)
-	lt.add_child(bag_lbl)
-	bag_bar = UiKit.bar(UiKit.SAND, 10)
-	left.add_child(bag_bar)
-	var sep := ColorRect.new()
-	sep.color = Color(UiKit.BORDER, 0.6)
-	sep.custom_minimum_size = Vector2(1, 0)
-	h.add_child(sep)
-	var right := UiKit.vbox(4)
-	right.custom_minimum_size = Vector2(200, 0)
-	h.add_child(right)
-	var rt := UiKit.hbox(8)
-	right.add_child(rt)
-	rt.add_child(UiKit.icon("meat", 22))
-	rt.add_child(UiKit.tag("MEAT", UiKit.SAND, 14))
-	rt.add_child(UiKit.spacer())
-	meat_lbl = UiKit.label("", 17, UiKit.CREAM)
-	rt.add_child(meat_lbl)
-	meat_val_lbl = UiKit.label("", 14, UiKit.GREEN)
-	meat_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	right.add_child(meat_val_lbl)
-
-func _build_center() -> void:
-	banner_box = UiKit.vbox(0)
-	banner_box.custom_minimum_size = Vector2(1000, 0)
-	UiKit.anchor(banner_box, Control.PRESET_CENTER_TOP, Vector2(-500, 230))
-	banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	banner_box.z_index = 100
-	add_child(banner_box)
-	event_lbl = UiKit.label("", 20, UiKit.GOLD)
-	event_lbl.custom_minimum_size = Vector2(800, 0)
-	UiKit.anchor(event_lbl, Control.PRESET_CENTER_TOP, Vector2(-400, 150))
-	event_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(event_lbl)
-	zone_lbl = UiKit.title("", 52, UiKit.CREAM)
-	zone_lbl.custom_minimum_size = Vector2(1200, 0)
-	UiKit.anchor(zone_lbl, Control.PRESET_CENTER, Vector2(-600, -250))
-	zone_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(zone_lbl)
-	prompt_lbl = UiKit.label("", 17, UiKit.CREAM)
-	prompt_lbl.custom_minimum_size = Vector2(800, 0)
-	UiKit.anchor(prompt_lbl, Control.PRESET_CENTER, Vector2(-400, 28))
-	prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prompt_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	prompt_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	add_child(prompt_lbl)
-	toasts = UiKit.vbox(4)
-	toasts.custom_minimum_size = Vector2(800, 0)
-	UiKit.anchor(toasts, Control.PRESET_CENTER, Vector2(-400, 120))
-	toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toasts.z_index = 100
-	add_child(toasts)
-
-# ------------------------------------------------------------------ live
-func push_toast(text: String, color: Color) -> void:
-	var l := UiKit.label(text, 20, color)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("shadow_offset_y", 2)
-	toasts.add_child(l)
-	toasts.move_child(l, 0)
-	while toasts.get_child_count() > 4:
-		var old := toasts.get_child(toasts.get_child_count() - 1)
-		toasts.remove_child(old)
-		old.queue_free()
-	var tw := l.create_tween()
-	tw.tween_interval(2.2)
-	tw.tween_property(l, "modulate:a", 0.0, 0.6)
-	tw.tween_callback(l.queue_free)
-
-func show_banner(title: String, subtitle: String, color: Color) -> void:
-	for c in banner_box.get_children():
-		c.queue_free()
-	var t := UiKit.title(title, 54, color)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_box.add_child(t)
-	var s := UiKit.label(subtitle, 22, UiKit.CREAM)
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_box.add_child(s)
-	banner_box.modulate.a = 0.0
-	var tw := banner_box.create_tween()
-	tw.tween_property(banner_box, "modulate:a", 1.0, 0.25)
-	tw.tween_interval(2.8)
-	tw.tween_property(banner_box, "modulate:a", 0.0, 0.6)
-
-func _prompt() -> String:
-	if avatar == null:
-		return ""
-	var e := Game.empire
-	var lmb := Settings.key("interact")
-	var use := Settings.key("use")
-	if avatar.focus_lost:
-		return "Click to take control again  ·  your crew kept working while you were away"
-	var st := avatar.station
-	if st != null:
-		match st.kind:
-			"bench":
-				if e.has_oysters() or e.shuck_zone >= 0:
-					return "[%s] Stab  ·  hit the gold band for a PERFECT" % lmb
-				return "Shuck bench: rake some oysters first"
-			"bin":
-				if e.has_oysters():
-					return "[%s] Dump %d oysters into the Dock Bin  ·  %s / %s%s" % [lmb, e.bag_count(), Num.short(floor(float(e.bins[st.zone_i]))), Num.short(e.storage_capacity()), "" if e.role_rate("shuck", st.zone_i) > 0.0 else "  ·  no Shuckers on this beach yet"]
-				return "Dock Bin: rake oysters and dump them here for your Shuckers"
-			"sell":
-				return "Selling..." if e.meat_count > 0 or e.crate_total() > 0.5 else "Sell dock: shuck oysters to have meat to sell"
-			"shop", "crew", "pets", "reshell":
-				return "[%s] %s%s" % [use, st.title, "" if e.shop_open() else "  ·  look only, shops open at dawn"]
-			"gamble":
-				if e.gamble_max() < 1.0:
-					return "Old Gus: \"No haul, no game. Go rake.\""
-				return "[%s] Sit down with Old Gus  ·  bet up to %s of today's haul" % [use, Num.cash(e.gamble_max())]
-			"gate":
-				if not e.can_enter(st.zone_i) and st.zone_i == e.zones_unlocked and not e.shop_open():
-					return "Gate to %s: %s  ·  gates only open at dawn" % [Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
-				if not e.can_enter(st.zone_i) and st.zone_i == e.zones_unlocked:
-					return "[%s] Open the gate to %s for %s" % [use, Catalog.zone(st.zone_i).name, Num.cash(e.zone_cost(st.zone_i))]
-	if avatar.hovered is OysterPickup:
-		return "[%s] Rake  ·  %s" % [lmb, avatar.hover_text]
-	if avatar.hovered is Station:
-		return avatar.hover_text
-	return ""
-
-func _process(dt: float) -> void:
-	var e := Game.empire
-	_update_shark(e)
-	_skip_input(e, dt)
-	shown_cash = lerpf(shown_cash, e.cash, clampf(dt * 10.0, 0.0, 1.0))
-	if absf(shown_cash - e.cash) < 0.5:
-		shown_cash = e.cash
-	cash_lbl.text = Num.cash(shown_cash)
-	cash_pulse = maxf(0.0, cash_pulse - dt * 3.0)
-	cash_lbl.add_theme_color_override("font_color", UiKit.GOLD.lerp(UiKit.GREEN, cash_pulse))
-	rate_lbl.text = "+%s / min" % Num.cash(Game.income_per_sec() * 60.0)
-	var passive := e.passive_income() * 60.0
-	crew_rate_lbl.text = ("crew %s / min" % Num.cash(passive)) if passive > 0.0 else ""
-	pearl_lbl.text = Num.short(float(e.pearls))
-	shell_icon.visible = e.shells > 0
-	shell_lbl.text = ("%d  (x%s cash)" % [e.shells, Num.short(e.shell_mult())]) if e.shells > 0 else ""
-	var ri := e.rank()
-	rank_lbl.text = e.rank_name()
-	if ri + 1 < Catalog.RANKS.size():
-		var a := float(Catalog.RANKS[ri].at)
-		var b := float(Catalog.RANKS[ri + 1].at)
-		rank_bar.set_value(clampf((e.total_earned - a) / maxf(1.0, b - a), 0.0, 1.0))
-		rank_next_lbl.text = "Next: %s at %s earned" % [Catalog.RANKS[ri + 1].name, Num.cash(b)]
-	else:
-		rank_bar.set_value(1.0)
-		rank_next_lbl.text = "Top rank"
-	goal_lbl.text = e.next_goal()
-	goal_panel.visible = not tutorial.active
-	var any_crew := e.crew.size() > 0
-	crew_panel.visible = any_crew
-	if any_crew:
-		var cap := e.storage_capacity()
-		crew_mult_lbl.text = "crew speed x%s%s" % [Num.short(e.crew_mult()), ("  ·  robots x%s" % Num.short(e.robot_mult())) if e.lab else ""]
-		for c in Catalog.CREW:
-			var id := str(c.id)
-			var row: Array = crew_rows[id]
-			var n := e.owned(id)
-			(row[0] as Control).visible = n > 0
-			if n > 0:
-				(row[1] as Label).text = "%d / %d" % [n, e.total_slots(id)]
-				var verb: String = {"catch": "raked", "shuck": "shucked", "sell": "sold"}.get(str(c.role), "")
-				(row[2] as Label).text = "%s %s" % [Num.rate(e.unit_rate(id) * e.crew_mult() * float(n)), verb]
-		var beaches := 0
-		for z in e.zones_unlocked:
-			if float(e.bins[z]) > 0.0 or float(e.crates[z]) > 0.0 or e.role_rate("catch", z) + e.role_rate("shuck", z) > 0.0:
-				beaches += 1
-		var tcap := cap * float(maxi(1, beaches))
-		bin_lbl.text = "Dock Bins  %s / %s" % [Num.short(floor(e.bin_total())), Num.short(tcap)]
-		crate_lbl.text = "Meat Crates  %s / %s" % [Num.short(floor(e.crate_total())), Num.short(tcap)]
-		bin_bar.set_value(e.bin_total() / tcap)
-		crate_bar.set_value(e.crate_total() / tcap)
-		crew_lbl.text = "Your crew earn about %s / min" % Num.cash(passive)
-	# belt
-	var k := clampf(float(e.bag_count()) / float(maxi(1, e.bag_capacity())), 0.0, 1.0)
-	bag_lbl.text = "%d / %d" % [e.bag_count(), e.bag_capacity()]
-	var fill := UiKit.SAND if k < 0.8 else (UiKit.ORANGE if k < 1.0 else UiKit.RED)
-	if bag_bar.fill != fill:
-		bag_bar.fill = fill
-		bag_bar.queue_redraw()
-	bag_bar.set_value(k)
-	meat_lbl.text = str(e.meat_count)
-	meat_val_lbl.text = ("worth %s" % Num.cash(e.meat_value * e.cash_mult())) if e.meat_count > 0 else "sell it at a SELL dock"
-	full_lbl.visible = e.bag_full()
-	full_lbl.modulate.a = 0.6 + 0.4 * absf(sin(Time.get_ticks_msec() * 0.006))
-	# PERFECT streak track: current tier, progress to the next
-	var st := e.perfect_streak
-	streak_panel.visible = st > 0
-	if st > 0:
-		streak_lbl.text = "PERFECT x%d  ·  %d per crack" % [st, e.streak_batch()]
-		var nxt := Catalog.next_streak_tier(st)
-		if nxt.is_empty():
-			streak_bar.set_value(1.0)
-			streak_next_lbl.text = "max tier"
-		else:
-			var prev_at := 0
-			for t in Catalog.STREAK_TIERS:
-				if st >= int(t[0]):
-					prev_at = maxi(prev_at, int(t[0]))
-			streak_bar.set_value(float(st - prev_at) / float(maxi(1, int(nxt[0]) - prev_at)))
-			streak_next_lbl.text = "x%d → %d" % [int(nxt[0]), int(nxt[1])]
-	if e.event_id != "":
-		for ev in Catalog.EVENTS:
-			if ev.id == e.event_id:
-				event_lbl.text = "%s  ·  %s  ·  %ds" % [str(ev.name).capitalize(), ev.desc, int(ceil(e.event_left))]
-	else:
-		event_lbl.text = ""
-	prompt_lbl.text = _prompt()
-	if avatar:
-		var zi := WorldBuilder.zone_at(avatar.global_position.x)
-		if zi != last_zone:
-			last_zone = zi
-			zone_t = 2.5
-			zone_lbl.text = str(Catalog.zone(zi).name)
-		zone_t = maxf(0.0, zone_t - dt)
-		zone_lbl.modulate.a = clampf(zone_t, 0.0, 1.0)
-	queue_redraw()
-
 func _draw() -> void:
+	if tip.visible:
+		var foot := Vector2(clampf(tip_point.x, tip.position.x + 20.0, tip.position.x + tip.size.x - 20.0), tip.position.y + tip.size.y - 6.0)
+		draw_line(foot, tip_point, Color("d8c7a0"), 2.0, true)
+		draw_circle(tip_point, 3.5, Color("d8c7a0"))
+	if ledger.visible or not avatar.input_enabled:
+		return
 	var e := Game.empire
 	var s := get_viewport_rect().size
 	# crosshair: a dot, opening into a ring over something you can use
 	var c := s * 0.5
-	if avatar != null and avatar.input_enabled:
-		if avatar.hovered != null:
+	if not shucking:
+		if rake_pulse > 0.0:
+			_draw_rake(c)
+		elif avatar.hovered != null:
 			draw_arc(c, 10.0, 0.0, TAU, 28, Color(0, 0, 0, 0.35), 4.0, true)
 			draw_arc(c, 10.0, 0.0, TAU, 28, UiKit.CREAM, 2.0, true)
 		draw_circle(c, 3.0, Color(0, 0, 0, 0.35))
 		draw_circle(c, 2.2, Color(UiKit.CREAM, 0.95))
 	if avatar != null and avatar.perfect_flash > 0.0:
-		_draw_vignette(s, Color(UiKit.GOLD, 0.32 * avatar.perfect_flash), 70.0 + 40.0 * avatar.perfect_flash)
-	if avatar != null and avatar.station != null and avatar.station.kind == "bench" and (e.has_oysters() or e.shuck_zone >= 0):
+		_draw_vignette(s, Color(UiKit.GOLD, 0.15 * avatar.perfect_flash), 70.0 + 40.0 * avatar.perfect_flash)
+	if shucking:
 		_draw_meter(s, e)
 
+## The timing gauge is a little slate in a wooden frame: chalk ticks, a painted gold
+## sweet spot and a chalk stub that slides. Progress is chalked underneath.
 func _draw_meter(s: Vector2, e: Empire) -> void:
 	var c := Vector2(s.x * 0.5, s.y * 0.66)
 	var w := 440.0
 	var r := Rect2(c.x - w * 0.5, c.y, w, 22)
-	draw_style_box(UiKit.style(Color(0.03, 0.06, 0.07, 0.88), UiKit.ROPE.darkened(0.2), 11, 2), r)
+	var frame := r.grow_individual(10, 8, 10, 22)
+	draw_rect(Rect2(frame.position + Vector2(3, 5), frame.size), Color(0, 0, 0, 0.35))
+	draw_rect(frame, Color("6e4b2e"))
+	draw_rect(frame.grow(-4), Color("25312e"))
+	draw_line(frame.position + Vector2(4, 4), frame.position + Vector2(frame.size.x - 4, 4), Color(0, 0, 0, 0.3), 2.0)
+	var chalk := Color(UiKit.CREAM, 0.55)
+	for i in 11:
+		var x := r.position.x + w * i / 10.0
+		draw_line(Vector2(x, c.y + (14 if i % 5 else 8)), Vector2(x, c.y + 22), chalk, 1.5)
 	var gold_w := w * Avatar.PERFECT_WINDOW * 2.0
 	var pf := avatar.perfect_flash
+	var band := Rect2(c.x - gold_w * 0.5, c.y + 2, gold_w, 18)
 	if pf > 0.0:
-		# the gold band blooms outward on a PERFECT
-		var gw := gold_w + 60.0 * pf
-		draw_style_box(UiKit.style(Color(UiKit.GOLD, 0.35 * pf), Color(UiKit.GOLD, 0.8 * pf), 14, 2), Rect2(c.x - gw * 0.5, c.y - 8.0 * pf, gw, 22 + 16.0 * pf))
-	draw_style_box(UiKit.style(Color(UiKit.GOLD, 0.7 + 0.3 * pf), Color(0, 0, 0, 0), 6, 0), Rect2(c.x - gold_w * 0.5, c.y + 3, gold_w, 16))
+		draw_rect(band.grow(4.0 * pf), Color(UiKit.GOLD, 0.35 * pf))
+	# hand-painted: slightly uneven edges
+	draw_colored_polygon(PackedVector2Array([band.position + Vector2(1, 1), band.position + Vector2(band.size.x, -1), band.end + Vector2(-1, 1), band.position + Vector2(-1, band.size.y)]), Color(UiKit.GOLD, 0.82 + 0.18 * pf))
 	var mx := r.position.x + w * avatar.meter_value()
-	var mc := UiKit.CREAM if not avatar.meter_perfect() else UiKit.GOLD
+	var mc := UiKit.CREAM if not avatar.meter_perfect() else Color.WHITE
 	if avatar.miss_flash > 0.0:
 		mc = mc.lerp(UiKit.RED, avatar.miss_flash)
-	draw_style_box(UiKit.style(Color(0, 0, 0, 0.4), Color(0, 0, 0, 0), 3, 0), Rect2(mx - 3, c.y - 7, 6, 36))
-	draw_style_box(UiKit.style(mc, Color(0, 0, 0, 0), 2, 0), Rect2(mx - 2, c.y - 6, 4, 34))
-	UiKit.draw_bar(self, Rect2(c.x - w * 0.5, c.y + 32, w, 8), e.shuck_progress(), UiKit.GREEN)
-	if avatar.perfect_streak >= 2:
-		var fs := int(26 + 14.0 * pf)
-		var txt := ("PERFECT  x%d" % avatar.perfect_streak) + (("  ·  %d PER CRACK" % e.streak_batch()) if e.streak_batch() > 1 else "")
-		draw_string(UiKit.serif(), Vector2(c.x - 350 + 2, c.y - 20 + 2), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, Color(0, 0, 0, 0.6))
-		draw_string(UiKit.serif(), Vector2(c.x - 350, c.y - 20), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, UiKit.GOLD.lerp(UiKit.CREAM, pf * 0.5))
-	var zi := e.shuck_zone if e.shuck_zone >= 0 else e._top_zone_in_bag()
-	draw_string(font, Vector2(c.x - w * 0.5 + 1, c.y + 63), "%s  ·  %d in the bucket" % [Catalog.zone(maxi(0, zi)).oyster, e.bag_count()], HORIZONTAL_ALIGNMENT_CENTER, w, 15, Color(0, 0, 0, 0.6))
-	draw_string(font, Vector2(c.x - w * 0.5, c.y + 62), "%s  ·  %d in the bucket" % [Catalog.zone(maxi(0, zi)).oyster, e.bag_count()], HORIZONTAL_ALIGNMENT_CENTER, w, 15, UiKit.SAND)
-
-func show_offline(amount: float, seconds: float) -> void:
-	show_banner("WELCOME BACK", "You were away %s. Your crew earned %s." % [Num.duration(seconds), Num.cash(amount)], UiKit.GOLD)
-
+	draw_line(Vector2(mx + 1, c.y - 6), Vector2(mx - 1, c.y + 28), Color(0, 0, 0, 0.5), 6.0)
+	draw_line(Vector2(mx + 1, c.y - 7), Vector2(mx - 1, c.y + 27), mc, 4.0)
+	# progress: a chalk line that grows across the bottom rail
+	var k := e.shuck_progress()
+	if k > 0.0:
+		draw_line(Vector2(r.position.x, c.y + 31), Vector2(r.position.x + w * k, c.y + 30), Color(UiKit.CREAM, 0.9), 3.0)
+	# The five marks are the beat of the crew rally.
+	if not e.crew.is_empty() or e.perfect_streak < Catalog.RALLY_STREAK:
+		var lit := e.perfect_streak % Catalog.RALLY_STREAK
+		if e.perfect_streak > 0 and lit == 0:
+			lit = Catalog.RALLY_STREAK
+		for i in Catalog.RALLY_STREAK:
+			var point := c + Vector2((i - (Catalog.RALLY_STREAK - 1) * 0.5) * 22.0, 62)
+			if i < lit:
+				var glow := avatar.perfect_flash if i == lit - 1 else 0.0
+				draw_circle(point, 6.0 + glow * 2.0, UiKit.GOLD)
+			else:
+				draw_arc(point, 5.5, 0, TAU, 16, Color(UiKit.CREAM, 0.6), 1.6, true)
+	var hand := UiKit.hand()
+	if rally_pulse > 0.0 and e.rally_left > 0.0:
+		var alpha := minf(1.0, rally_pulse * 4.0)
+		var cue := "All hands! Crew +50%%  ·  %ds" % ceili(e.rally_left)
+		draw_string_outline(hand, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, 28, 6, Color(0.02, 0.04, 0.05, 0.7 * alpha))
+		draw_string(hand, c + Vector2(-200, 116), cue, HORIZONTAL_ALIGNMENT_CENTER, 400, 28, Color(UiKit.GREEN, alpha))
+	if e.perfect_streak >= 1:
+		var fs := int(34 + 6.0 * pf)
+		var txt := ("Perfect ×%d" % e.perfect_streak) + (("  ·  %d per crack" % e.streak_batch()) if e.streak_batch() > 1 else "")
+		draw_string_outline(hand, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, 7, Color(0.02, 0.04, 0.05, 0.7))
+		draw_string(hand, Vector2(c.x - 350, c.y - 22), txt, HORIZONTAL_ALIGNMENT_CENTER, 700, fs, UiKit.GOLD.lerp(Color.WHITE, pf * 0.4))
 ## Soft colored glow around the screen edges (fades to clear toward the middle).
 func _draw_vignette(s: Vector2, col: Color, depth: float) -> void:
 	var clear := Color(col, 0.0)

@@ -15,6 +15,9 @@ var dice: Array[Node3D] = []
 var cards: Array[Node3D] = []
 var deck_pile: Node3D
 var _gus_t := 0.0
+var stake_label: Label3D
+var note_label: Label3D
+var hole: Node3D         # Gus's face-down blackjack card
 
 func _ready() -> void:
 	var wood := Color(0.33, 0.23, 0.15)
@@ -39,12 +42,38 @@ func _ready() -> void:
 	add_child(MeshFactory.cylinder(0.2, 0.35, Color(0.4, 0.42, 0.4), Vector3(0.75, 0.175, 1.0)))
 	add_child(MeshFactory.box(Vector3(0.1, 2.6, 0.1), wood.darkened(0.3), Vector3(-1.05, 1.3, 0.75)))
 	add_child(MeshFactory.box(Vector3(0.7, 0.06, 0.06), wood.darkened(0.3), Vector3(-0.75, 2.58, 0.75)))
-	WorldBuilder.lamp(self, Vector3(-0.45, 2.35, 0.45), Color(1, 0.8, 0.5), 2.4, 5.0)
-	add_child(MeshFactory.box(Vector3(2.0, 0.5, 0.08), wood.lightened(0.1), Vector3(0, 2.2, 1.55)))
+	WorldBuilder.lamp(self, Vector3(-0.84, 2.08, 0.75), Color(1, 0.8, 0.5), 0.65, 4.5)
+	add_child(MeshFactory.box(Vector3(2.02, 0.46, 0.08), Color("263f44"), Vector3(0, 2.2, 1.55)))
 	add_child(MeshFactory.box(Vector3(0.1, 2.4, 0.1), wood.darkened(0.3), Vector3(-0.9, 1.2, 1.6)))
 	add_child(MeshFactory.box(Vector3(0.1, 2.4, 0.1), wood.darkened(0.3), Vector3(0.9, 1.2, 1.6)))
-	add_child(WorldBuilder.sign_text("OLD GUS  ·  GAMES OF CHANCE", 44, Color(0.94, 0.91, 0.83), Vector3(0, 2.2, 1.5), PI))
+	add_child(WorldBuilder.sign_text("OLD GUS", 49, Color(0.94, 0.91, 0.83), Vector3(0, 2.2, 1.5), PI))
 	_build_gus()
+	stake_label = Label3D.new()
+	stake_label.font = UiKit.sign_font()
+	stake_label.font_size = 56
+	stake_label.pixel_size = 0.0011
+	stake_label.modulate = Color("f2c14e")
+	stake_label.outline_size = 8
+	stake_label.outline_modulate = Color("1d2a1f")
+	# a little chalk slate on the felt: the stake and the state of the hand (Gus only grunts)
+	var slate := Node3D.new()
+	slate.position = Vector3(0.34, TOP_Y, 0.02)
+	slate.rotation = Vector3(-0.32, PI, 0)
+	add_child(slate)
+	slate.add_child(MeshFactory.box(Vector3(0.6, 0.36, 0.025), Color("4a3524"), Vector3(0, 0.18, 0)))
+	slate.add_child(MeshFactory.box(Vector3(0.55, 0.31, 0.03), Color("26302b"), Vector3(0, 0.18, 0)))
+	note_label = Label3D.new()
+	note_label.font = UiKit.hand()
+	note_label.font_size = 76
+	note_label.pixel_size = 0.0011
+	note_label.modulate = Color("f3ead2")
+	note_label.width = 480.0
+	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_label.position = Vector3(0, 0.13, 0.017)
+	slate.add_child(note_label)
+	stake_label.outline_size = 0
+	stake_label.position = Vector3(0, 0.28, 0.017)
+	slate.add_child(stake_label)
 	# the deck sits by Gus's right hand
 	deck_pile = Node3D.new()
 	deck_pile.position = Vector3(0.62, TOP_Y + 0.016, 0.22)
@@ -55,7 +84,7 @@ func _ready() -> void:
 	deck_pile.visible = false
 
 func _build_gus() -> void:
-	gus = Figures.person(Color(0.3, 0.36, 0.4), Color(0.3, 0.25, 0.2), Color(0.85, 0.68, 0.2), Color(0.66, 0.5, 0.42))
+	gus = Figures.person("gus")
 	gus.position = Vector3(0, -0.42, 1.05)
 	add_child(gus)
 	for leg in ["LegL", "LegR"]:
@@ -64,12 +93,6 @@ func _build_gus() -> void:
 			l.rotation.x = PI * 0.5    # sitting: legs out under the table
 	var head := gus.get_node_or_null("Head") as Node3D
 	if head:
-		# a grey beard, a scowl and a pipe
-		head.add_child(MeshFactory.box(Vector3(0.5, 0.22, 0.12), Color(0.78, 0.78, 0.76), Vector3(0, -0.2, -0.24)))
-		var brow_l := MeshFactory.box(Vector3(0.16, 0.04, 0.03), Color(0.75, 0.75, 0.72), Vector3(-0.11, 0.14, -0.26), Vector3(0, 0, -0.35))
-		var brow_r := MeshFactory.box(Vector3(0.16, 0.04, 0.03), Color(0.75, 0.75, 0.72), Vector3(0.11, 0.14, -0.26), Vector3(0, 0, 0.35))
-		head.add_child(brow_l)
-		head.add_child(brow_r)
 		head.add_child(MeshFactory.box(Vector3(0.04, 0.04, 0.22), Color(0.3, 0.18, 0.1), Vector3(0.12, -0.12, -0.36)))
 		head.add_child(MeshFactory.box(Vector3(0.07, 0.09, 0.07), Color(0.3, 0.18, 0.1), Vector3(0.12, -0.08, -0.47)))
 	_rest_arms()
@@ -87,6 +110,32 @@ func _process(dt: float) -> void:
 		head.rotation.y = sin(_gus_t * 0.5) * 0.15
 
 ## Where the player stands to play, in world space, and the yaw to face the table.
+## Where Gus's speech bubble hangs.
+func speech_point() -> Node3D:
+	var head := gus.get_node_or_null("Head") as Node3D
+	var mark := head.get_node_or_null("Speech") as Node3D if head != null else null
+	if mark == null and head != null:
+		mark = Marker3D.new()
+		mark.name = "Speech"
+		mark.position = Vector3(0.3, 0.45, 0)
+		head.add_child(mark)
+	return mark
+
+## The stake chalked on the felt in front of you.
+func set_stake(amount: float, locked: bool, note := "") -> void:
+	stake_label.text = ("In play  " if locked else "Stake  ") + Num.cash(amount)
+	note_label.text = note
+
+## A grumbling nod to go with each noise.
+func mutter() -> void:
+	var head := gus.get_node_or_null("Head") as Node3D
+	if head == null:
+		return
+	var tw := head.create_tween()
+	tw.tween_property(head, "rotation:x", 0.18, 0.1)
+	tw.tween_property(head, "rotation:x", -0.06, 0.14)
+	tw.tween_property(head, "rotation:x", 0.0, 0.12)
+
 func stand_point() -> Vector3:
 	return to_global(PLAYER_STAND)
 
@@ -203,6 +252,8 @@ func deal_card(card: int, who: String, slot := 0, face_up := true, delay := 0.0)
 	var c := _make_card(card)
 	add_child(c)
 	cards.append(c)
+	if who == "dealer" and not face_up:
+		hole = c
 	var z := -0.22 if who == "player" else 0.24
 	var target := Vector3(-0.38 + 0.25 * float(slot), TOP_Y + 0.018 + 0.003 * float(cards.size()), z)
 	if who == "burn":   # burned cards fan out face down by the deck
@@ -219,7 +270,22 @@ func deal_card(card: int, who: String, slot := 0, face_up := true, delay := 0.0)
 	tw.tween_property(c, "position", target, 0.1)
 	return delay + (0.55 if face_up else 0.35)
 
+## Turn Gus's hole card over (blackjack). Returns when it has landed.
+func flip_hole(delay := 0.0) -> float:
+	if hole == null or not is_instance_valid(hole):
+		return delay
+	var c := hole
+	hole = null
+	var tw := c.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_callback(func() -> void: Sfx.play("click", -8.0, 1.2))
+	tw.tween_property(c, "position:y", c.position.y + 0.1, 0.12)
+	tw.tween_property(c, "rotation:z", 0.0, 0.2)
+	tw.tween_property(c, "position:y", c.position.y, 0.1)
+	return delay + 0.45
+
 func clear_cards() -> void:
+	hole = null
 	for c in cards:
 		if is_instance_valid(c):
 			c.queue_free()

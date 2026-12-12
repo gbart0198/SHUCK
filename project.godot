@@ -11,6 +11,7 @@ config_version=5
 [application]
 
 config/name="SHUCK Simulator"
+config/version="1.0.0"
 config/description="Rake oysters. Shuck oysters. Sell oysters. Hire robots to do it for you."
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
@@ -19,13 +20,16 @@ config/icon="res://icon.svg"
 [autoload]
 
 Settings="*res://scripts/game/settings.gd"
+PadCursor="*res://scripts/game/pad_cursor.gd"
 Sfx="*res://scripts/game/sfx.gd"
 Game="*res://scripts/game/game_state.gd"
 
 [display]
 
-window/size/viewport_width=1920
-window/size/viewport_height=1080
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/window_width_override=1280
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 

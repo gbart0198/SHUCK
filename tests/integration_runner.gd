@@ -17,10 +17,34 @@ func frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+func _check_chimes() -> void:
+	var clean := true
+	for id in ["pop", "bucket", "perfect", "tier", "money", "paid", "pearl", "gus_hmph", "gus_hmm", "gus_laugh", "gus_bah", "gus_tsk", "gus_grumble"]:
+		var wav := Sfx._cache[id] as AudioStreamWAV
+		var pcm := wav.data
+		var peak := 0
+		for offset in range(0, pcm.size(), 2):
+			peak = maxi(peak, absi(pcm.decode_s16(offset)))
+		print("  ", id, " peak: ", peak, " / 32767")
+		clean = clean and peak > 1000 and peak < 32767 and absi(pcm.decode_s16(pcm.size() - 2)) < 256
+	check(clean, "reward chimes and Gus's grunts have signal, headroom and quiet tails")
+
 func run(main: Node) -> int:
 	print("SHUCK Simulator integration")
 	var e := Game.empire
 	var av: Avatar = main.avatar
+	_check_chimes()
+	var music := Sfx.music.stream as AudioStreamWAV
+	var waves := Sfx.waves.stream as AudioStreamWAV
+	check(music.loop_mode == AudioStreamWAV.LOOP_FORWARD and waves.loop_mode == AudioStreamWAV.LOOP_FORWARD and music.get_length() >= 63.9 and waves.get_length() >= 15.9, "music and waves imported as full forward loops")
+	Settings.set_option("music", 0.0)
+	Settings.set_option("effects", 0.0)
+	Settings.set_option("surf", 0.0)
+	Sfx._process(3.0)
+	check(Sfx.music.volume_db <= -80 and Sfx.waves.volume_db <= -80, "independent soundtrack controls reach silence")
+	Settings.set_option("music", 0.55)
+	Settings.set_option("surf", 0.55)
+	Settings.set_option("effects", 0.85)
 	await frames(10)
 	var stations := get_tree().get_nodes_in_group("stations")
 	var kinds := {}
@@ -39,6 +63,13 @@ func run(main: Node) -> int:
 	check(Game.start_day() and e.phase == "work", "START DAY")
 	await frames(3)
 	check(main.dawn == null and main.hud.visible and av.input_enabled, "starting the day closes the dawn screen")
+	check(not main.hud.ledger.visible and not main.hud.belt.visible, "no ledger or empty belt obstructs the opening view")
+	Input.action_press("ledger")
+	await frames(2)
+	check(main.hud.ledger.visible and "Kitchen order" in main.hud.ledger_text(), "hold Tab to see the order in the ledger")
+	Input.action_release("ledger")
+	await frames(2)
+	check(not main.hud.ledger.visible, "release Tab to put the ledger away")
 	var left0 := e.day_left
 	await frames(10)
 	check(e.day_left < left0, "the day clock runs")
@@ -64,6 +95,8 @@ func run(main: Node) -> int:
 		av.act(true)
 		await frames(1)
 	check(e.bag_count() >= 3, "raking oysters fills the bucket (%d)" % e.bag_count())
+	check(main.hud.rake_fill == 1.0 and main.hud.belt.visible, "a completed rake fills the reticle and reveals the belt")
+	check(av.hands.bucket_count > 0 and av.hands.bucket.visible, "raked oysters show up in the bucket in your hand")
 	check(int(e.stats.caught) >= 3, "caught stat counts")
 	# --- shuck at the bench
 	var bench := _station("bench", 0)
@@ -81,18 +114,36 @@ func run(main: Node) -> int:
 	av.global_position = sell.global_position + Vector3(0, 0.3, 0)
 	await frames(4)
 	check(e.cash > cash0 and e.meat_count == 0, "stepping on the sell pad sells (%s)" % Num.cash(e.cash))
+	check(main.hud.last_sale == e.cash - cash0 and main.hud.sale_left > 0.0, "a hand delivery produces one receipt for the actual payout")
+	var receipt: float = main.hud.last_sale
+	e.crates[0] = 1.0
+	e.crate_values[0] = 2.0
+	check(Game.do_sell() > 0.0 and main.hud.last_sale == receipt, "crew-only sales leave the hand delivery receipt alone")
 	# --- buy upgrades through the menu
 	e.cash = 1e5
 	check(not Game.buy_upgrade("rake") and e.level("rake") == 0, "no shopping while the day runs")
 	check(not Game.unlock_zone(1), "no gates while the day runs")
-	main.open_menu("shop")
+	# --- the stalls: step up to a counter, look the goods over, step back
+	var shop_st := _station("shop", 0)
+	var rake_item: ShopItem = null
+	for it_node in main.refs.shop_items:
+		if (it_node as ShopItem).booth == "shop" and (it_node as ShopItem).id == "rake":
+			rake_item = it_node
+	check(rake_item != null and not rake_item.available(), "counter goods can't be picked from the boardwalk")
+	av.step_up(shop_st)
 	await frames(3)
-	check(main.menu != null and not av.input_enabled, "menu opens and pauses input")
-	check(main.menu.shut_lbl.visible and main.menu.spend_buttons.all(func(b: Button) -> bool: return b.disabled), "mid-day the menu is look-only")
-	for tab in ["crew", "pets", "reshell", "map", "shop"]:
-		main.open_menu(tab)
-		await frames(2)
-		check(main.menu.tab == tab and main.menu.list.get_child_count() > 0, "menu tab %s renders" % tab)
+	check(av.counter == "shop" and av.seated and rake_item.available() and main.hud.at_table, "use steps you up to Tackle & Tools")
+	check(not rake_item.press(false) and "dawn" in str(rake_item.info().get("note", "")), "mid-day the goods are look-only")
+	var pad_b := InputEventJoypadButton.new()
+	pad_b.button_index = JOY_BUTTON_B
+	pad_b.pressed = true
+	av.capture_mouse(false)
+	Input.parse_input_event(pad_b)
+	await frames(3)
+	check(av.counter == "" and not av.seated, "controller B steps back from the counter")
+	main.open_menu("map")
+	await frames(2)
+	check(main.menu != null and main.menu.list.get_child_count() > 0, "the map opens")
 	main.close_menu()
 	await frames(2)
 	check(main.menu == null and av.input_enabled, "menu closes")
@@ -203,6 +254,23 @@ func run(main: Node) -> int:
 		main.pause_menu.show_page(p)
 		await frames(2)
 		check(main.pause_menu.body.get_child_count() > 0, "pause page %s renders" % p)
+	var pm: PauseMenu = main.pause_menu
+	var texts := func() -> String:
+		var out: Array[String] = []
+		for b in pm.body.find_children("*", "Button", true, false):
+			out.append((b as Button).text)
+		return " ".join(out)
+	pm.device_view = "kb"
+	pm.show_page("controls")
+	await frames(2)
+	var kb_text: String = texts.call()
+	check(pm.body.find_children("*", "OptionButton", true, false).size() == 1 and "Space" in kb_text and not ("LS" in kb_text), "Controls page shows only keyboard bindings for keyboard & mouse")
+	pm.device_view = "pad"
+	pm.show_page("controls")
+	await frames(2)
+	var pad_text: String = texts.call()
+	check("LS" in pad_text and not ("Space" in pad_text), "and only controller bindings for a controller")
+	pm.device_view = ""
 	for i in 30:
 		await get_tree().process_frame
 	check(e.cash == cash_paused, "nothing earns while paused")
@@ -217,14 +285,45 @@ func run(main: Node) -> int:
 	var sp := InputEventKey.new()
 	sp.physical_keycode = KEY_SPACE
 	Settings.rebind("use", sp)
-	check(Settings.key("use") == "Space" and Settings.keys("jump") == "J", "rebinding steals the key from its old action (%s / %s)" % [Settings.key("use"), Settings.keys("jump")])
+	check(Settings.key("use") == "Space" and Settings.keys("jump") == "J / A", "rebinding steals the key from its old action (%s / %s)" % [Settings.key("use"), Settings.keys("jump")])
 	var m4 := InputEventMouseButton.new()
 	m4.button_index = MOUSE_BUTTON_RIGHT
 	Settings.rebind("interact", m4)
 	check(Settings.key("interact") == "RMB", "mouse buttons can be bound")
 	Settings.reset_bindings()
 	check(Settings.key("jump") == "Space" and Settings.key("use") == "E" and Settings.key("interact") == "LMB", "reset restores defaults")
-	# --- tutorial
+	# --- controller
+	Settings.pad_active = true
+	var family := Settings.pad_family
+	Settings.pad_family = "xbox"
+	check(Settings.key("interact") == "RT" and Settings.key("jump") == "A" and Settings.key("use") == "X" and Settings.key("end_day") == "Y" and Settings.pause_key() == "Start", "prompts name pad buttons once a pad is in use")
+	var rt := InputEventJoypadMotion.new()
+	rt.axis = JOY_AXIS_TRIGGER_RIGHT
+	rt.axis_value = 1.0
+	var ls := InputEventJoypadMotion.new()
+	ls.axis = JOY_AXIS_LEFT_Y
+	ls.axis_value = -1.0
+	var view := InputEventJoypadButton.new()
+	view.button_index = JOY_BUTTON_BACK
+	view.pressed = true
+	check(rt.is_action_pressed("interact") and ls.is_action_pressed("move_forward") and view.is_action_pressed("ledger"), "trigger rakes, left stick walks, View holds the ledger")
+	var yaw0 := av.yaw
+	Input.action_press("look_right", 1.0)
+	await frames(5)
+	Input.action_release("look_right")
+	check(av.yaw < yaw0 - 0.01, "right stick turns the camera")
+	var rb := InputEventJoypadButton.new()
+	rb.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	rb.pressed = true
+	Settings.rebind("jump", rb)
+	check(Settings.key("jump") == "RB" and Settings.keys("jump").contains("Space"), "rebinding a pad button keeps the keyboard binding (%s)" % Settings.keys("jump"))
+	Settings.reset_bindings()
+	Settings.pad_family = "ps"
+	check(Settings.key("interact") == "R2" and Settings.key("jump") == "Cross" and Settings.glyph("use").ends_with("ps/square.svg"), "PlayStation pads get PlayStation names and art")
+	Settings.pad_family = family
+	Settings.reset_bindings()
+	Settings.pad_active = false
+	check(Settings.key("jump") == "Space", "keyboard prompts come back with the keyboard")	# --- tutorial
 	var tut: Tutorial = main.hud.tutorial
 	tut.restart()
 	await frames(2)
@@ -232,7 +331,7 @@ func run(main: Node) -> int:
 	main.avatar.look_total += 1000.0
 	await frames(3)
 	check(tut.step == 1, "looking around advances the tutorial")
-	check(tut.body_lbl.text.contains("W") and tut.body_lbl.text.contains("D"), "tutorial text names the bound keys")
+	check(tut.hint.contains("W") and tut.hint.contains("D"), "tutorial text names the bound keys")
 	tut.skip()
 	check(not tut.active and Settings.tutorial_done, "tutorial can be skipped")
 	# --- the day cycle: placement at dawn, nightfall report, shenanigans, broken knees
@@ -243,16 +342,25 @@ func run(main: Node) -> int:
 	check(main.crew_yard.shown_at("deckhand", 0) == mini(shal + 1, CrewYard.MAX_SHOWN.deckhand), "the placement shows on the beach")
 	main.open_prep()
 	await frames(2)
-	for tab in ["gear", "crew", "beaches", "pets"]:
-		main.dawn.show_tab(tab)
-		await frames(2)
-		check(main.dawn.tab == tab and main.dawn.grid.get_child_count() > 0, "dawn tab %s shows cards" % tab)
-	var lv_rake := e.level("rake")
-	main.dawn.show_tab("gear")
+	main.dawn.show_tab("beaches")
 	await frames(2)
+	check(main.dawn.grid.get_child_count() > 0, "the dawn clipboard shows crew placement")
+	main.dawn.walk.emit()
+	await frames(2)
+	check(main.dawn == null and main.hud.visible and main.avatar.input_enabled and e.phase == "prep", "walk the stalls at dawn with the clock stopped")
+	var lv_rake := e.level("rake")
 	e.cash += e.upgrade_cost("rake")
-	(main.dawn.grid.get_child(0).find_children("*", "Button", true, false)[0] as Button).pressed.emit()
-	check(e.level("rake") == lv_rake + 1, "clicking a card's price tag buys it")
+	var stall_rake: ShopItem = null
+	for it_node in main.refs.shop_items:
+		if (it_node as ShopItem).booth == "shop" and (it_node as ShopItem).id == "rake":
+			stall_rake = it_node
+	main.avatar.step_up(_station("shop", 0))
+	await frames(2)
+	check(stall_rake.press(false) and e.level("rake") == lv_rake + 1, "buy the rake off the Tackle & Tools counter")
+	main.avatar.step_back()
+	main.open_prep()
+	await frames(2)
+	check(main.dawn != null, "the IOU comes back up on request")
 	main.dawn.start_day.emit()
 	await frames(2)
 	check(e.phase == "work" and main.dawn == null and main.avatar.input_enabled, "START DAY from the dawn screen")
@@ -311,7 +419,12 @@ func run(main: Node) -> int:
 	check(main.avatar.station == gst, "standing at Gus's table registers")
 	main.avatar.use()
 	await frames(3)
-	check(main.gamble != null and not main.avatar.input_enabled and not main.avatar.hands.layer.visible, "E sits you down at the table")
+	check(main.gamble != null and main.avatar.seated and main.avatar.input_enabled and not main.avatar.hands.layer.visible, "E sits you down at the table")
+	var chips: ShopItem = null
+	for t_node in main.refs.table_items:
+		if (t_node as ShopItem).id == "bet_1.0":
+			chips = t_node
+	check(chips != null and chips.available() and chips.press(false) and is_equal_approx(main.gamble.share, 1.0), "stake it all by picking the black chips off the felt")
 	var gu: GambleUI = main.gamble
 	gu.set_share(1.0)
 	var cash_g := e.cash
@@ -328,8 +441,9 @@ func run(main: Node) -> int:
 		check(absf(absf(e.cash - cash_g) - 1000.0) < 0.5, "the roll settled the bet even money (%s)" % Num.cash(e.cash - cash_g))
 		gu.leave()
 		await frames(2)
-	check(main.gamble == null and main.avatar.input_enabled and main.avatar.hands.layer.visible, "leaving the table hands control back")
-	e.day_hand = 1000.0
+	check(main.gamble == null and main.avatar.input_enabled and not main.avatar.seated and main.avatar.hands.layer.visible, "leaving the table hands control back (input %s, seated %s, hands %s)" % [main.avatar.input_enabled, main.avatar.seated, main.avatar.hands.layer.visible])
+	# A new haul replenishes the available stake after the dice game.
+	e.day_hand += 1000.0
 	e.cash = 5000.0
 	main.open_gamble()
 	await frames(2)
@@ -341,7 +455,25 @@ func run(main: Node) -> int:
 	if gu.game.busy:
 		await gu.play("war")
 		check(gt.cards.size() == 7, "going to war burns three and deals two more")
-	check(not gu.game.busy and e.day_gamble != 0.0, "the War round settled (%s today)" % Num.cash(e.day_gamble))
+	check(not gu.game.busy and float(gu.last.delta) != 0.0, "the War round settled (%s today)" % Num.cash(e.day_gamble))
+	# blackjack: pick the shoe off the felt, play a hand with the plaques
+	var shoe: ShopItem = null
+	var stand_plaque: ShopItem = null
+	for t_node in main.refs.table_items:
+		if (t_node as ShopItem).id == "blackjack":
+			shoe = t_node
+		elif (t_node as ShopItem).id == "act_1":
+			stand_plaque = t_node
+	e.day_hand += 1000.0
+	check(shoe != null and shoe.press(false) and gu.game_id == "blackjack", "pick up Gus's card shoe to play blackjack")
+	await get_tree().create_timer(0.1).timeout
+	shoe.press(false)
+	await get_tree().create_timer(2.2).timeout
+	if gu.game.busy:
+		check(stand_plaque.available() and str(stand_plaque.info().get("act", "")) == "Stand", "a live hand puts Stand on the felt")
+		stand_plaque.press(false)
+		await get_tree().create_timer(2.5).timeout
+	check(not gu.game.busy and gu.last.has("bj") and gt.cards.size() >= 4, "the blackjack hand is dealt and settled on the table")
 	gu.leave()
 	await frames(2)
 	# --- re-shell rebuilds the world
@@ -353,6 +485,16 @@ func run(main: Node) -> int:
 	check(e.shells == 1 and e.zones_unlocked == 1, "run reset with a Golden Shell")
 	check(main.refs.gates.size() == 7, "gates are back after the Re-Shell")
 	check(is_instance_valid(main.avatar) and main.avatar.pets.size() == 1, "pets survive the Re-Shell")
+	# Clearing the balance from dawn must land on a real, resumable ending.
+	e.cash = e.loan_left
+	await frames(2)
+	main.dawn._refresh()
+	main.dawn.pay_all.pressed.emit()
+	await frames(3)
+	check(e.phase == "won" and main.dawn == null and main.report != null and main.report.report.payoff, "dawn payoff opens victory instead of trapping the player in the shop")
+	main.report.continued.emit()
+	await frames(6)
+	check(e.wins == 1 and e.phase == "prep" and main.dawn != null, "a win continues to a playable new run with the record intact")
 	# --- title screen (built standalone; the real one sits behind a scene reload)
 	var tm := TitleMenu.new()
 	main.add_child(tm)

@@ -7,10 +7,11 @@ static func float_text(parent: Node, pos: Vector3, text: String, color := Color(
 		return
 	var l := Label3D.new()
 	l.text = text
+	l.font = UiKit.bold()
 	l.font_size = size
-	l.outline_size = int(size * 0.22)
+	l.outline_size = int(size * 0.12)
 	l.modulate = color
-	l.outline_modulate = Color(0.05, 0.05, 0.08)
+	l.outline_modulate = Color("0d2226")
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.fixed_size = false
@@ -20,7 +21,7 @@ static func float_text(parent: Node, pos: Vector3, text: String, color := Color(
 	parent.add_child(l)
 	var tw := l.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "scale", Vector3.ONE * 1.15, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "position", l.position + Vector3(0, rise, 0), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, life * 0.4).set_delay(life * 0.6)
 	tw.tween_property(l, "outline_modulate:a", 0.0, life * 0.4).set_delay(life * 0.6)
@@ -52,21 +53,23 @@ static func fly_to(parent: Node, from: Vector3, target: Node3D, mesh: Node3D, ti
 	mesh.position = from
 	var tw := mesh.create_tween()
 	var start := from
+	var initial_scale := mesh.scale
 	tw.tween_method(func(k: float) -> void:
 		if not is_instance_valid(target) or not is_instance_valid(mesh):
 			return
 		var to := target.global_position + Vector3(0, 1.4, 0)
 		var p := start.lerp(to, k)
-		p.y += sin(k * PI) * 1.5
+		p.y += sin(k * PI) * 0.76
+		mesh.rotation = Vector3(k * TAU, k * PI, k * 0.74)
 		mesh.global_position = p
-		mesh.scale = Vector3.ONE * lerpf(1.0, 0.3, k), 0.0, 1.0, time)
+		mesh.scale = initial_scale * lerpf(1.0, 0.08, k * k), 0.0, 1.0, time)
 	tw.tween_callback(mesh.queue_free)
 
 static func ring(parent: Node, pos: Vector3, color: Color, radius := 2.0) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.85
+	tm.inner_radius = 0.936
 	tm.outer_radius = 1.0
 	var mi := MeshInstance3D.new()
 	mi.mesh = tm
@@ -78,7 +81,7 @@ static func ring(parent: Node, pos: Vector3, color: Color, radius := 2.0) -> voi
 	parent.add_child(mi)
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(radius, 1.0, radius), 0.5).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mi, "scale", Vector3(radius, 0.35, radius), 0.5).set_ease(Tween.EASE_OUT)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.5)
 	tw.chain().tween_callback(mi.queue_free)
 
@@ -86,7 +89,7 @@ static func ring(parent: Node, pos: Vector3, color: Color, radius := 2.0) -> voi
 static func sparks(parent: Node, pos: Vector3, color: Color, count := 14, speed := 4.0) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
-	var mat := MeshFactory.material(color, 0.3, 0.0, color * 2.2)
+	var mat := MeshFactory.material(color, 0.3, 0.0, color * 1.35)
 	for i in count:
 		var m := MeshFactory.box(Vector3(0.018, 0.018, randf_range(0.1, 0.22)), color)
 		m.material_override = mat
