@@ -5,6 +5,7 @@ class_name Tutorial
 var avatar: Avatar
 var active := false
 var step := 0
+const TOTAL := 6
 var hint := ""
 var base := 0.0
 var start_walk := 0.0

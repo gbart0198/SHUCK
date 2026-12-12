@@ -51,38 +51,67 @@ func _ready() -> void:
 	stake_label = Label3D.new()
 	stake_label.font = UiKit.sign_font()
 	stake_label.font_size = UiKit.WORLD
-	stake_label.pixel_size = 0.00095
+	stake_label.pixel_size = 0.00105
 	stake_label.modulate = Color("f2c14e")
 	stake_label.outline_size = 8
 	stake_label.outline_modulate = Color("1d2a1f")
-	# a little chalk slate on the felt: the stake and the state of the hand (Gus only grunts)
+	stake_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stake_label.width = 600.0
+	# a little chalk slate on the felt: the stake and the state of the hand (Gus only grunts).
+	# header (stake, gold: money) over a divider, then the body (totals, cream), then a caption.
 	var slate := Node3D.new()
-	slate.position = Vector3(0.34, TOP_Y, 0.02)
+	slate.position = Vector3(0.38, TOP_Y, 0.05)
 	slate.rotation = Vector3(-0.32, PI, 0)
 	add_child(slate)
-	slate.add_child(MeshFactory.box(Vector3(0.6, 0.36, 0.025), Color("4a3524"), Vector3(0, 0.18, 0)))
-	slate.add_child(MeshFactory.box(Vector3(0.55, 0.31, 0.03), Color("26302b"), Vector3(0, 0.18, 0)))
+	slate.add_child(MeshFactory.box(Vector3(0.69, 0.49, 0.025), Color("4a3524"), Vector3(0, 0.245, 0)))
+	slate.add_child(MeshFactory.box(Vector3(0.64, 0.44, 0.03), Color("26302b"), Vector3(0, 0.245, 0)))
+	slate.add_child(MeshFactory.box(Vector3(0.56, 0.012, 0.032), Color("8fa1a3"), Vector3(0, 0.335, 0)))
 	note_label = Label3D.new()
 	note_label.font = UiKit.font()
 	note_label.font_size = UiKit.WORLD
 	# Leave room for three lines of results below the stake.
-	note_label.pixel_size = 0.00065
+	note_label.pixel_size = 0.0008
 	note_label.modulate = Color("f3ead2")
-	note_label.width = 0.52 / note_label.pixel_size
+	note_label.width = 0.58 / note_label.pixel_size
+	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.position = Vector3(0, 0.13, 0.017)
+	note_label.position = Vector3(0, 0.15, 0.017)
 	slate.add_child(note_label)
 	stake_label.outline_size = 0
-	stake_label.position = Vector3(0, 0.28, 0.017)
+	stake_label.position = Vector3(0, 0.365, 0.017)
 	slate.add_child(stake_label)
+	# seat tags under the fixed card/dice rows: your side and Gus's side
+	_add_seat_tag(Vector3(-0.30, TOP_Y, -0.44), "You")
+	_add_seat_tag(Vector3(-0.30, TOP_Y, 0.44), "Gus")
 	# the deck sits by Gus's right hand
 	deck_pile = Node3D.new()
 	deck_pile.position = Vector3(0.62, TOP_Y + 0.016, 0.22)
 	add_child(deck_pile)
 	for i in 6:
-		var b := MeshFactory.box(Vector3(CARD.x, 0.006, CARD.y), Color(0.45, 0.12, 0.12), Vector3(0, float(i) * 0.007, 0))
+		var b := MeshFactory.box(Vector3(CARD.x, 0.006, CARD.y), Color("2f4552"), Vector3(0, float(i) * 0.007, 0))
 		deck_pile.add_child(b)
 	deck_pile.visible = false
+
+## A small cream seat tag on the felt: a tilted mini-slate, reading from your side.
+func _add_seat_tag(pos: Vector3, word: String) -> void:
+	var mini := Node3D.new()
+	mini.position = pos
+	mini.rotation = Vector3(-0.45, PI, 0)
+	add_child(mini)
+	mini.add_child(MeshFactory.box(Vector3(0.17, 0.055, 0.012), Color("4a3524"), Vector3(0, 0.028, 0)))
+	mini.add_child(MeshFactory.box(Vector3(0.15, 0.043, 0.014), Color("26302b"), Vector3(0, 0.028, 0)))
+	var l := Label3D.new()
+	l.text = word
+	l.font = UiKit.font()
+	l.font_size = UiKit.WORLD
+	l.pixel_size = 0.00055
+	l.modulate = Color("f3ead2")
+	l.outline_size = 0
+	l.double_sided = false
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.width = 260.0
+	l.position = Vector3(0, 0.028, 0.009)
+	mini.add_child(l)
 
 func _build_gus() -> void:
 	gus = Figures.person("gus")
@@ -109,6 +138,15 @@ func _process(dt: float) -> void:
 	var head := gus.get_node_or_null("Head") as Node3D
 	if head:
 		head.rotation.y = sin(_gus_t * 0.5) * 0.15
+	# the gold rim follows your stake: the live chip stack wears it
+	var share := -1.0
+	if Counter.table != null and is_instance_valid(Counter.table):
+		share = Counter.table.share
+	for c in get_children():
+		if c is ShopItem and str((c as ShopItem).id).begins_with("bet_"):
+			var ring := (c as Node3D).get_node_or_null("LiveRing")
+			if ring != null:
+				(ring as Node3D).visible = is_equal_approx(share, float(str((c as ShopItem).id).trim_prefix("bet_")))
 
 ## Where the player stands to play, in world space, and the yaw to face the table.
 ## Where Gus's speech bubble hangs.
@@ -242,7 +280,7 @@ func _make_die() -> Node3D:
 		var w: Vector3 = faces[v][2]
 		for p in PIPS[v]:
 			var pos := n * (DIE * 0.5) + u * float(p[0]) * step + w * float(p[1]) * step
-			d.add_child(MeshFactory.box(Vector3.ONE * DIE * 0.17, Color(0.12, 0.1, 0.1) if v != 1 else Color(0.7, 0.15, 0.12), pos))
+			d.add_child(MeshFactory.box(Vector3.ONE * DIE * 0.17, Color(0.12, 0.1, 0.1) if v != 1 else Color("a8553f"), pos))
 	return d
 
 # ------------------------------------------------------------------ cards
@@ -257,8 +295,8 @@ func deal_card(card: int, who: String, slot := 0, face_up := true, delay := 0.0)
 		hole = c
 	var z := -0.22 if who == "player" else 0.24
 	var target := Vector3(-0.38 + 0.25 * float(slot), TOP_Y + 0.018 + 0.003 * float(cards.size()), z)
-	if who == "burn":   # burned cards fan out face down by the deck
-		target = Vector3(0.24 + 0.05 * float(slot), TOP_Y + 0.018 + 0.003 * float(cards.size()), 0.0)
+	if who == "burn":   # burned cards fan out face down left of the dice
+		target = Vector3(-0.62 + 0.05 * float(slot), TOP_Y + 0.018 + 0.003 * float(cards.size()), 0.0)
 	c.position = deck_pile.position + Vector3(0, 0.05, 0)
 	c.rotation = Vector3(0, 0, PI)      # face down
 	var tw := c.create_tween()
@@ -299,17 +337,17 @@ func clear_dice() -> void:
 func _make_card(card: int) -> Node3D:
 	var c := Node3D.new()
 	var red := WarGame.suit(card) in [1, 2]
-	var ink := Color(0.7, 0.12, 0.12) if red else Color(0.1, 0.1, 0.12)
+	var ink := Color("a8553f") if red else Color(0.1, 0.1, 0.12)
 	c.add_child(MeshFactory.box(Vector3(CARD.x, 0.004, CARD.y), Color(0.95, 0.93, 0.88)))
-	# back (shows when face down): oxblood with a cream border
-	c.add_child(MeshFactory.box(Vector3(CARD.x * 0.86, 0.002, CARD.y * 0.88), Color(0.45, 0.12, 0.12), Vector3(0, -0.003, 0)))
+	# back (shows when face down): dusk navy with a cream border
+	c.add_child(MeshFactory.box(Vector3(CARD.x * 0.86, 0.002, CARD.y * 0.88), Color("2f4552"), Vector3(0, -0.003, 0)))
 	# face: rank in the corners, a suit shape in the middle
 	for k in [-1.0, 1.0]:
 		var l := Label3D.new()
 		l.text = WarGame.short_name(card)
 		l.font = UiKit.bold()
 		l.font_size = UiKit.WORLD
-		l.pixel_size = 0.0008
+		l.pixel_size = 0.00105
 		l.modulate = ink
 		l.outline_size = 0
 		l.double_sided = false

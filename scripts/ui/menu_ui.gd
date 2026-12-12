@@ -19,6 +19,7 @@ var pet_count := -1
 var spend_buttons: Array[Button] = []
 var start_b: Button
 var close_b: Button
+var esc_key: Control
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -44,9 +45,6 @@ func _ready() -> void:
 	start_b = UiKit.button("Start day", func() -> void: start_day.emit(), UiKit.S, UiKit.GREEN)
 	start_b.custom_minimum_size = Vector2(170, 50)
 	top.add_child(start_b)
-	close_b = UiKit.button("Close", close, UiKit.S, UiKit.RED)
-	close_b.custom_minimum_size = Vector2(54, 50)
-	top.add_child(close_b)
 	var head := UiKit.hbox(12)
 	v.add_child(head)
 	var hv := UiKit.vbox(0)
@@ -59,15 +57,39 @@ func _ready() -> void:
 	hv.add_child(sub)
 	var chips := UiKit.vbox(6)
 	chips.alignment = BoxContainer.ALIGNMENT_CENTER
+	chips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(chips)
 	cash_chip = UiKit.chip("", UiKit.GOLD, UiKit.M)
 	cash_chip.size_flags_horizontal = Control.SIZE_SHRINK_END
 	chips.add_child(cash_chip)
+	# Title, money chip and Close share one right margin and one baseline.
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(28, 0)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(gap)
+	esc_key = UiKit.keycap("Esc")
+	esc_key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(esc_key)
+	close_b = UiKit.button("Close", close, UiKit.S, UiKit.BTN)
+	close_b.custom_minimum_size = Vector2(90, 50)
+	close_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(close_b)
 	v.add_child(UiKit.rule())
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(stack)
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(scroll)
+	stack.add_child(scroll)
+	# Pinned over the scroll bottom so rows dissolve instead of slicing mid-row.
+	var fade := UiKit.fade(UiKit.SLATE, 30)
+	fade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	fade.offset_left = 0.0
+	fade.offset_right = 0.0
+	fade.offset_top = -30.0
+	fade.offset_bottom = 0.0
+	stack.add_child(fade)
 	list = UiKit.vbox(8)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
@@ -113,6 +135,8 @@ func _refresh() -> void:
 	var open := Game.empire.shop_open()
 	start_b.visible = Game.empire.phase == "prep"
 	close_b.visible = not start_b.visible
+	if is_instance_valid(esc_key):
+		esc_key.visible = close_b.visible
 	if start_b.visible:
 		start_b.text = "Start run %d" % Game.empire.runs if Game.empire.at_boathouse() else "Start day %d" % Game.empire.day
 	if not open:
@@ -393,48 +417,144 @@ func _reshell() -> void:
 		UiKit.paint(b, UiKit.GOLD if e.can_reshell() else UiKit.MUTED)
 		b.disabled = not e.can_reshell())
 
+## Every row carries its economics inline (name + $ / meat + hp), so the toggle is
+## only for extra facts. Fixed row height; separators stop before the button column.
 func _map() -> void:
 	header.text = "Travel"
 	sub.text = ""
-	# One click reveals today's value, oyster and hp for every beach.
 	var show := {"on": false}
-	var details: Array[Label] = []
-	var toggle := UiKit.button("Beach details ▸", func() -> void: pass, UiKit.XS, UiKit.BTN)
-	toggle.custom_minimum_size = Vector2(170, 32)
-	toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var extras: Array[Control] = []
+	var toggle := UiKit.link("Beach details ▸", func() -> void: pass)
 	list.add_child(toggle)
 	toggle.pressed.connect(func() -> void:
 		show.on = not show.on
 		toggle.text = "Beach details ▾" if show.on else "Beach details ▸"
-		for d in details:
-			d.visible = show.on)
+		for x in extras:
+			x.visible = show.on)
 	for i in Catalog.ZONES.size():
 		var z := Catalog.zone(i)
 		var zi := i
-		var row := _row(str(z.name), z.accent)
-		details.append(row.desc)
-		row.desc.visible = false
-		var b := _travel_button(row, func() -> void:
-			var e := Game.empire
-			if e.can_enter(zi):
-				teleport.emit(zi)
-				close()
-			else:
-				Game.unlock_zone(zi))
+		var row := _beach_row(zi)
+		extras.append(row.extra as Control)
 		refreshers.append(func() -> void:
 			var e := Game.empire
-			row.desc.text = "%s  ·  %s per meat  ·  %s hp" % [z.oyster, Num.cash(float(z.value)), Num.short(float(z.hp))]
+			(row.title as Label).text = str(z.name)
+			var go_b: Button = row.go
+			var here_p: Control = row.here
 			if e.can_enter(zi):
-				b.text = "GO"
-				b.disabled = false
-				UiKit.paint(b, UiKit.GREEN)
-			elif zi == e.zones_unlocked:
-				b.text = "Unlock   %s" % Num.cash(e.zone_cost(zi))
-				b.disabled = e.cash < e.zone_cost(zi) or not e.between_days()
-				UiKit.paint(b, UiKit.ORANGE)
+				(row.val as Label).text = "%s / meat" % Num.cash(float(z.value))
+				(row.hp as Label).text = "· %s hp" % Num.short(float(z.hp))
+				(row.crew as Label).text = _beach_crew(e, zi)
+				(row.extra as Label).text = _beach_extra(e, zi)
+				(row.left as Control).modulate.a = 1.0
+				if zi == _avatar_zone():
+					go_b.visible = false
+					here_p.visible = true
+				else:
+					go_b.visible = true
+					here_p.visible = false
+					go_b.text = "GO"
+					go_b.disabled = false
 			else:
-				b.text = "Locked"
-				b.disabled = true)
+				(row.val as Label).text = "%s gate" % Num.cash(e.zone_cost(zi))
+				(row.hp as Label).text = ""
+				(row.crew as Label).text = ""
+				(row.extra as Label).text = "Buy the rope gate on this beach to open it."
+				(row.left as Control).modulate.a = 0.85
+				go_b.visible = true
+				here_p.visible = false
+				go_b.text = "Locked"
+				go_b.disabled = not (zi == e.zones_unlocked and e.between_days() and e.cash >= e.zone_cost(zi))
+				_dim_locked(go_b))
+	list.add_child(UiKit.spacer(0, 12))
+
+## One beach row: economics on one line with the name, extra facts hidden behind the
+## toggle. The hairline lives on the text cell only, so it stops before the button.
+func _beach_row(zi: int) -> Dictionary:
+	var root := UiKit.hbox(14)
+	root.custom_minimum_size = Vector2(0, 70)
+	list.add_child(root)
+	var left := PanelContainer.new()
+	var ps := UiKit.style(Color.TRANSPARENT, Color(UiKit.CREAM, 0.18), 0, 0)
+	ps.border_width_bottom = 1
+	ps.content_margin_left = 4
+	left.add_theme_stylebox_override("panel", ps)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(left)
+	var lv := UiKit.vbox(2)
+	lv.alignment = BoxContainer.ALIGNMENT_CENTER
+	left.add_child(lv)
+	var line := UiKit.hbox(8)
+	lv.add_child(line)
+	var t := UiKit.title("", UiKit.M, UiKit.CREAM)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(t)
+	var val := UiKit.title("", UiKit.S, UiKit.GOLD)
+	val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(val)
+	var hp_l := UiKit.label("", UiKit.S, UiKit.MUTED)
+	hp_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(hp_l)
+	var crew_l := UiKit.label("", UiKit.S, UiKit.MUTED)
+	crew_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(crew_l)
+	var extra := UiKit.label("", UiKit.S, UiKit.MUTED)
+	extra.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	extra.visible = false
+	lv.add_child(extra)
+	var go := UiKit.button("GO", func() -> void:
+		var e := Game.empire
+		if e.can_enter(zi):
+			teleport.emit(zi)
+			close()
+		else:
+			Game.unlock_zone(zi), UiKit.S, UiKit.GREEN)
+	go.custom_minimum_size = Vector2(200, 56)
+	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	root.add_child(go)
+	var here := UiKit.pill("Here", UiKit.CREAM, Color("3c4d48"))
+	here.custom_minimum_size = Vector2(120, 44)
+	here.visible = false
+	here.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	root.add_child(here)
+	return {"root": root, "left": left, "title": t, "val": val, "hp": hp_l, "crew": crew_l, "extra": extra, "go": go, "here": here}
+
+## The beach the fisherman is standing on: its row gets a disabled Here pill, not GO.
+func _avatar_zone() -> int:
+	var av := get_tree().get_first_node_in_group("avatar") as Node3D
+	if av == null:
+		return -1
+	return WorldBuilder.zone_at(av.global_position.x)
+
+## "· 12 crew" on the economics line when a beach has hands working it.
+func _beach_crew(e: Empire, zi: int) -> String:
+	var asg: Dictionary = e.assignment()
+	var n := 0
+	for id in asg.keys():
+		var arr: Array = asg[id]
+		if zi >= 0 and zi < arr.size():
+			n += int(arr[zi])
+	return ("· %d crew" % n) if n > 0 else ""
+
+## Toggle-only facts: today's catch, today's price, and what troubles the water.
+func _beach_extra(e: Empire, zi: int) -> String:
+	var z := Catalog.zone(zi)
+	var parts: Array[String] = [str(z.oyster), "%s per meat today" % Num.cash(e.zone_value(zi))]
+	if e.flooded(zi):
+		parts.append("King Tide: flooded")
+	var rt: Dictionary = e.hazard_of("redtide")
+	if not rt.is_empty() and int(rt.get("zone", -1)) == zi:
+		parts.append("Red Tide: half price")
+	return " · ".join(parts)
+
+## Locked beaches get a muted kraft face instead of the beige selected tag.
+func _dim_locked(b: Button) -> void:
+	UiKit.paint(b, UiKit.BTN)
+	var m := Vector4(12, 8, 10, 10)
+	var pad := Vector4(20, 7, 16, 10)
+	b.add_theme_stylebox_override("disabled", UiKit.box("tag_kraft", m, pad))
+	b.add_theme_color_override("font_disabled_color", Color(UiKit.CREAM, 0.5))
 
 ## "Working: Kelp Forest 8/8 · Rocky Point 3/6" (best beach first), or where the next hire goes.
 func _where(e: Empire, id: String) -> String:

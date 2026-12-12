@@ -8,6 +8,9 @@ var booth := ""
 var id := ""
 var model: Node3D
 var tag_label: Label3D
+var name_label: Label3D
+var tag_plate: MeshInstance3D
+var tag_frame: MeshInstance3D
 var info_fn: Callable          # () -> Dictionary {title, sub, lines, price, can, act, alt}
 var press_fn: Callable         # (alt: bool) -> bool
 var show_fn: Callable          # () -> bool   (optional: hidden items can't be picked)
@@ -15,6 +18,7 @@ var anchor_y := 0.45
 var _hover := 0.0
 var _t := 0.0
 var _base_y := 0.0
+var _tag_wide := 0.24
 
 func setup(p_booth: String, p_id: String, p_model: Node3D, size: Vector3) -> ShopItem:
 	booth = p_booth
@@ -39,24 +43,47 @@ func _ready() -> void:
 	_base_y = model.position.y
 	_t = randf() * 5.0
 
-## A little kraft price tag on a stake in front of the item.
-func add_tag() -> void:
-	# a kraft placard leaning back on the counter in front of the goods
+## A little kraft price placard on the counter's front lip: the good's name small over its
+## price, tilted up toward you. The goods stay inside the opening behind it.
+## front: how far toward the customer the card leans (stall counters 0.30, the felt 0.0);
+## wide: card width (stall counters 0.27, felt plaques 0.42).
+## The hovered good's placard inverts: dusk-sea fill, cream text, sea-glass edge.
+func add_tag(front := 0.30, lift := 0.03, wide := 0.24) -> void:
+	# a muted kraft placard leaning on the counter's front lip, tilted toward the player
 	var card := Node3D.new()
-	card.position = Vector3(0, 0.012, -0.16)
-	card.rotation.x = 0.5
+	card.position = Vector3(0, lift, -front)
+	card.rotation.x = 0.38
 	add_child(card)
-	card.add_child(MeshFactory.box(Vector3(0.21, 0.075, 0.008), Color("c69d69"), Vector3(0, 0.038, 0)))
+	tag_frame = MeshFactory.box(Vector3(wide + 0.02, 0.145, 0.006), Color("7fa48c"), Vector3(0, 0.0625, 0.001))
+	tag_frame.visible = false
+	card.add_child(tag_frame)
+	tag_plate = MeshFactory.box(Vector3(wide, 0.125, 0.008), Color("d9c49a"), Vector3(0, 0.0625, 0))
+	card.add_child(tag_plate)
+	name_label = Label3D.new()
+	name_label.font = UiKit.sign_font()
+	name_label.font_size = UiKit.WORLD
+	name_label.pixel_size = 0.00065
+	name_label.modulate = Color("203b4a")
+	name_label.outline_size = 0
+	name_label.double_sided = false
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.rotation.y = PI
+	name_label.position = Vector3(0, 0.082, -0.006)
+	name_label.width = 440.0
+	card.add_child(name_label)
 	tag_label = Label3D.new()
 	tag_label.font = UiKit.sign_font()
 	tag_label.font_size = UiKit.WORLD
-	tag_label.pixel_size = 0.001
+	tag_label.pixel_size = 0.00095
 	tag_label.modulate = Color("203b4a")
 	tag_label.outline_size = 0
 	tag_label.double_sided = false
+	tag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag_label.rotation.y = PI
-	tag_label.position = Vector3(0, 0.038, -0.006)
+	tag_label.position = Vector3(0, 0.034, -0.006)
+	tag_label.width = 440.0
 	card.add_child(tag_label)
+	_tag_wide = wide
 
 func tip_anchor() -> Vector3:
 	return global_position + Vector3(0, anchor_y, 0)
@@ -99,9 +126,31 @@ func _process(dt: float) -> void:
 	model.position.y = _base_y + _hover * (0.04 + sin(_t * 4.0) * 0.012)
 	model.rotation.y = sin(_t * 1.3) * 0.05 * _hover
 	if tag_label != null and Engine.get_process_frames() % 20 == 0:
-		var t := str(info().get("tag", ""))
+		var info := info()
+		var t := str(info.get("tag", ""))
+		var nm := str(info.get("title", ""))
+		var span := _tag_wide - 0.04
 		if t != tag_label.text:
 			tag_label.text = t
-			# shrink the lettering until it fits on the card
+			# shrink the price lettering until it fits on the card
 			var w := tag_label.font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_label.font_size).x
-			tag_label.pixel_size = minf(0.001, 0.18 / maxf(1.0, w))
+			tag_label.pixel_size = minf(0.00095, span / maxf(1.0, w))
+		if name_label != null and nm != name_label.text:
+			name_label.text = nm
+			var nw := name_label.font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, name_label.font_size).x
+			name_label.pixel_size = minf(0.00065, span / maxf(1.0, nw))
+		# the felt plaques carry the same word twice (title == tag): show it once
+		if name_label != null:
+			name_label.visible = nm != "" and nm != t
+	# the hovered good's placard inverts: dusk-sea fill, cream text, sea-glass edge
+	if tag_plate != null:
+		var hot := _hover > 0.5
+		var mat := tag_plate.material_override as StandardMaterial3D
+		if mat != null:
+			mat.albedo_color = Color("25312e") if hot else Color("d9c49a")
+		if tag_frame != null:
+			tag_frame.visible = hot
+		var ink := Color("efe9dc") if hot else Color("203b4a")
+		tag_label.modulate = ink
+		if name_label != null:
+			name_label.modulate = ink

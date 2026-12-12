@@ -236,7 +236,7 @@ static func sign_text(text: String, color := Color("f6e6c4"), pos := Vector3.ZER
 	var longest := 1.0
 	for line in text.split("\n"):
 		longest = maxf(longest, l.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x)
-	l.pixel_size = minf(0.0045, width / longest)
+	l.pixel_size = minf(0.0075, width / longest)
 	l.position = pos
 	l.rotation.y = rot_y
 	l.visibility_range_end = 42.0
@@ -244,16 +244,30 @@ static func sign_text(text: String, color := Color("f6e6c4"), pos := Vector3.ZER
 	return l
 
 ## Local -Z faces the customer. The lip and pins give the sign a readable edge in shadow.
-static func _plaque(root: Node3D, pos: Vector3, title: String, width: float, height: float, trim: Color, lines := 1) -> Label3D:
-	var face := Color("1c353b")
+## Shop name boards are cream with INK lettering; functional plates stay slate with cream.
+static func _plaque(root: Node3D, pos: Vector3, title: String, width: float, height: float, trim: Color, lines := 1, light := false) -> Label3D:
+	var face := UiKit.CREAM if light else Color("1c353b")
+	var ink := UiKit.INK if light else Color("f7e6c1")
 	root.add_child(MeshFactory.box(Vector3(width, height, 0.09), face, pos))
 	for side: float in [-1, 1]:
 		root.add_child(MeshFactory.box(Vector3(width + 0.055, 0.038, 0.12), trim, pos + Vector3(0, side * height * 0.48, 0)))
 		root.add_child(MeshFactory.cylinder(0.026, 0.019, Color("cda466"), pos + Vector3(side * (width * 0.5 - 0.075), 0, -0.05), Vector3(PI * 0.5, 0, 0)))
-	var label := sign_text(title, Color("f7e6c1"), pos + Vector3(0, 0, -0.052), PI, width - 0.34)
+	var label := sign_text(title, ink, pos + Vector3(0, 0, -0.052), PI, width - 0.34)
 	label.pixel_size = minf(label.pixel_size, height * 0.58 / (UiKit.WORLD * lines))
 	root.add_child(label)
 	return label
+
+## A two-line functional plate: small cream label over a large live count.
+## Full reads SAND, never red (see CrewYard).
+static func _plate2(root: Node3D, pos: Vector3, title: String, width: float, height: float, trim: Color) -> Label3D:
+	_plaque(root, pos, "", width, height, trim, 2)
+	var name := sign_text(title, Color("f7e6c1"), pos + Vector3(0, 0.17, -0.052), PI, width - 0.34)
+	name.pixel_size = minf(name.pixel_size, 0.0035)
+	root.add_child(name)
+	var count := sign_text("0 / 0", Color("f7e6c1"), pos + Vector3(0, -0.10, -0.052), PI, width - 0.2)
+	count.pixel_size = minf(count.pixel_size, 0.005)
+	root.add_child(count)
+	return count
 
 static func board(root: Node3D, pos: Vector3, text: String, wood: Color, accent: Color, width := 2.4, rot_y := 0.0, height := 2.4) -> Node3D:
 	var n := Node3D.new()
@@ -525,7 +539,7 @@ static func _hub(root: Node3D, refs: Dictionary) -> void:
 	_promenade(hub, wood)
 	_booth(hub, refs, "shop", Vector3(7, 0, 19), "TACKLE & TOOLS", wood, Color(0.35, 0.55, 0.62), "Upgrade Shop")
 	_booth(hub, refs, "crew", Vector3(17, 0, 20), "HIRING HALL", wood, z.accent, "Crew HQ: hire workers and robots")
-	_booth(hub, refs, "pets", Vector3(27, 0, 20), "CLAM HATCHERY", wood, Color(0.75, 0.45, 0.55), "Pet Clams: hatch pets with pearls")
+	_booth(hub, refs, "pets", Vector3(27, 0, 20), "CLAM HATCHERY", wood, Color("b98286"), "Pet Clams: hatch pets with pearls")
 	_booth(hub, refs, "reshell", Vector3(37, 0, 19), "PEARL MERCHANT", wood, Color(0.95, 0.8, 0.4), "Golden Shells: permanent sales bonus")
 	# Old Gus's table: gamble today's haul (dice, War)
 	var gt := GambleTable.new()
@@ -555,8 +569,8 @@ static func _crew_yard(root: Node3D, i: int, refs: Dictionary) -> void:
 	cr.position = crate_pos + Vector3(0, 0.6, 0)
 	root.add_child(cr)
 	# Reserve the second line for the live inventory counts from CrewYard.
-	var bin_lbl := _plaque(root, bin_pos + Vector3(0, 0.62, -0.934), "DOCK BIN", 1.69, 0.65, Color("82a8aa"), 2)
-	var crate_lbl := _plaque(root, crate_pos + Vector3(0, 0.62, -0.934), "MEAT CRATE", 1.69, 0.65, Color("ba764e"), 2)
+	var bin_lbl := _plate2(root, bin_pos + Vector3(0, 0.62, -0.934), "DOCK BIN", 1.69, 0.65, Color("82a8aa"))
+	var crate_lbl := _plate2(root, crate_pos + Vector3(0, 0.62, -0.934), "MEAT CRATE", 1.69, 0.65, Color("ba764e"))
 	var bin_st := Station.new().setup("bin", i, 2.5, "Dock Bin", Vector3(2.4, 1.6, 2.0))
 	bin_st.position = bin_pos
 	root.add_child(bin_st)
@@ -630,9 +644,12 @@ static func _booth(root: Node3D, refs: Dictionary, kind: String, pos: Vector3, t
 		var rise := (ridge - 3.15) / 8.0
 		hut.add_child(MeshFactory.box(Vector3(4.62 * (1.0 - j / 8.0), rise + 0.006, 0.12), paint.lightened(0.016 * (j % 3)), Vector3(0, 3.15 + (j + 0.5) * rise, -0.58)))
 	hut.add_child(MeshFactory.box(Vector3(4.43, 0.44, 0.19), beams, Vector3(0, 2.99, -0.57)))
-	_plaque(hut, Vector3(0, 3.055, -0.723), title, 3.81, 0.563, cream)
+	_plaque(hut, Vector3(0, 3.055, -0.723), title, 3.81, 0.563, cream, 1, true)
+	# the hatchery awning is dusty rose and cream, not bubblegum: muted coral / pale straw
+	var stripe_a := Color("c08474") if kind == "pets" else accent.darkened(0.15)
+	var stripe_b := Color("d6c6b4") if kind == "pets" else cream
 	for j in 13:
-		var fabric := accent.darkened(0.15) if j % 2 == 0 else cream
+		var fabric := stripe_a if j % 2 == 0 else stripe_b
 		hut.add_child(MeshFactory.box(Vector3(0.321, 0.055, 0.86), fabric, Vector3((j - 6) * 0.32, 2.723, -0.38), Vector3(-0.18, 0, 0)))
 		hut.add_child(MeshFactory.box(Vector3(0.32, 0.165, 0.052), fabric, Vector3((j - 6) * 0.32, 2.58, -0.8)))
 	hut.add_child(MeshFactory.box(Vector3(3.74, 0.085, 0.42), wood, Vector3(0, 1.57, 2.29)))

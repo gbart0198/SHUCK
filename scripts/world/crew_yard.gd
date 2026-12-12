@@ -108,10 +108,19 @@ func _process(_dt: float) -> void:
 		var y: Dictionary = yards[z]
 		var b := float(e.bins[z])
 		var c := float(e.crates[z])
-		(y.bin_label as Label3D).text = "DOCK BIN\n%s / %s" % [Num.short(floor(b)), Num.short(cap)]
-		(y.bin_label as Label3D).modulate = Color(1, 0.4, 0.4) if b >= cap - 0.5 else Color(0.6, 0.85, 1)
-		(y.crate_label as Label3D).text = "MEAT CRATE\n%s / %s" % [Num.short(floor(c)), Num.short(cap)]
-		(y.crate_label as Label3D).modulate = Color(1, 0.4, 0.4) if c >= cap - 0.5 else Color(1, 0.7, 0.6)
+		_fit_plate(y.bin_label, "%s / %s" % [Num.short(floor(b)), Num.short(cap)], b >= cap - 0.5)
+		_fit_plate(y.crate_label, "%s / %s" % [Num.short(floor(c)), Num.short(cap)], c >= cap - 0.5)
+
+## A live count on a two-line outpost plate: big cream lettering that shrinks to fit,
+## turning SAND when the store is full (never red).
+static func _fit_plate(lbl: Variant, text: String, full: bool) -> void:
+	var l := lbl as Label3D
+	if l == null:
+		return
+	l.text = text
+	l.modulate = UiKit.SAND if full else Color("f7e6c1")
+	var w := l.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x
+	l.pixel_size = minf(0.005, 1.45 / maxf(1.0, w))
 
 
 class CrewNpc extends Node3D:

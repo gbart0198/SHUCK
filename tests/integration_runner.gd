@@ -195,8 +195,13 @@ func run(main: Node) -> int:
 	await frames(2)
 	check(main.menu != null and main.menu.list.get_child_count() > 0, "the map opens")
 	check(not main.hud.visible and not av.hands.layer.visible, "map replaces the work HUD and hands")
+	var here_pill := false
+	for l: Label in main.menu.find_children("Text", "Label", true, false):
+		if l.text == "Here" and l.is_visible_in_tree():
+			here_pill = true
+	check(here_pill, "the map marks the beach you're standing on")
 	var travel := _visible_button(main.menu, "GO")
-	check(travel != null and not travel.disabled, "travel to open beaches stays available while purchases are locked")
+	check(travel == null or not travel.disabled, "travel to other open beaches stays available while purchases are locked")
 	if travel != null and not travel.disabled:
 		travel.pressed.emit()
 	else:

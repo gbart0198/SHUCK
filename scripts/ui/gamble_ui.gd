@@ -140,6 +140,13 @@ func set_share(k: float) -> void:
 func _bet_now() -> float:
 	return floor(Game.empire.gamble_max() * share)
 
+func _sentence(s: String) -> String:
+	# "DOUBLE DOWN" -> "Double down": brighten only the first letter
+	var t := s.strip_edges().to_lower()
+	if t.is_empty():
+		return t
+	return t.left(1).to_upper() + t.substr(1)
+
 func _refresh() -> void:
 	if not is_inside_tree() or game == null:
 		return
@@ -160,7 +167,7 @@ func _refresh() -> void:
 	var can_raise := e.gamble_max() >= bet * 2.0
 	for a in game.actions(can_raise):
 		var aid: String = a[0]
-		var b := UiKit.button(str(a[1]).capitalize(), func() -> void: play(aid), UiKit.S, UiKit.GREEN if aid != "surrender" else UiKit.RED)
+		var b := UiKit.button(_sentence(str(a[1])), func() -> void: play(aid), UiKit.S, UiKit.GREEN if aid != "surrender" else UiKit.RED)
 		b.custom_minimum_size = Vector2(210, 50)
 		b.disabled = animating or (not game.busy and bet < 1.0)
 		act_row.add_child(b)

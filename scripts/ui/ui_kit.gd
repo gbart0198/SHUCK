@@ -34,6 +34,12 @@ const SHADOW := Color(0.01, 0.02, 0.03, 0.45)
 const BTN := Color("c69d69")
 const BTN_ACCENT := Color("c69d69")
 const BTN_GOOD := Color("203b4a")
+const NAVY := BTN_GOOD
+const SEA_GLASS := Color("7fa48c")     # affirmative state, disclosures
+const SEA_DEEP := Color("3f6b58")      # affirmative ink on paper/kraft ("Covered", "Signed on")
+const CORAL := Color("b4633f")         # hazards and accents (never the shark)
+const CHIP := Color("e3d0ac")          # sand chip fill for hazards and states
+const RULE_INK := Color("c9b79a")      # hairlines on paper
 
 ## Four type sizes (at the 1600×900 design resolution).
 const XS := 15  # Captions, keycaps and dense secondary detail
@@ -148,16 +154,21 @@ static func theme() -> Theme:
 	t.set_color("font_disabled_color", "Button", Color(INK, 0.5))
 	t.set_color("font_color", "CheckBox", CREAM)
 	t.set_constant("line_spacing", "Label", -2)
-	var track := style(Color(0, 0, 0, 0.25), Color(0, 0, 0, 0), 4, 0)
-	track.content_margin_left = 4
-	track.content_margin_right = 4
+	# 6px themed scroll thumb (rope) on a faint track.
+	var track := style(Color(0, 0, 0, 0.18), Color(0, 0, 0, 0), 3, 0)
+	track.content_margin_left = 3
+	track.content_margin_right = 3
 	t.set_stylebox("scroll", "VScrollBar", track)
-	t.set_stylebox("grabber", "VScrollBar", style(Color(CREAM, 0.35), Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("grabber_highlight", "VScrollBar", style(Color(CREAM, 0.55), Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("grabber_pressed", "VScrollBar", style(CREAM, Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("slider", "HSlider", style(Color(0, 0, 0, 0.35), Color(CREAM, 0.4), 4, 1))
-	t.set_stylebox("grabber_area", "HSlider", style(SAND, Color(0, 0, 0, 0), 4, 0))
-	t.set_stylebox("grabber_area_highlight", "HSlider", style(GOLD, Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber", "VScrollBar", style(Color(ROPE, 0.8), Color(0, 0, 0, 0), 3, 0))
+	t.set_stylebox("grabber_highlight", "VScrollBar", style(ROPE.lightened(0.15), Color(0, 0, 0, 0), 3, 0))
+	t.set_stylebox("grabber_pressed", "VScrollBar", style(SAND, Color(0, 0, 0, 0), 3, 0))
+	# Sliders: 8px track, sea-glass fill.
+	var sl := style(Color(0.06, 0.13, 0.12, 0.55), Color(0, 0, 0, 0), 4, 0)
+	sl.content_margin_top = 4
+	sl.content_margin_bottom = 4
+	t.set_stylebox("slider", "HSlider", sl)
+	t.set_stylebox("grabber_area", "HSlider", style(SEA_GLASS, Color(0, 0, 0, 0), 4, 0))
+	t.set_stylebox("grabber_area_highlight", "HSlider", style(SEA_GLASS.lightened(0.12), Color(0, 0, 0, 0), 4, 0))
 	var menu := box("paper", Vector4(14, 14, 16, 18), Vector4(10, 10, 12, 12))
 	t.set_stylebox("panel", "PopupMenu", menu)
 	t.set_stylebox("hover", "PopupMenu", style(Color(INK, 0.12), Color(0, 0, 0, 0), 3, 0))
@@ -287,6 +298,144 @@ static func vbox(sep := 8) -> VBoxContainer:
 	v.add_theme_constant_override("separation", sep)
 	return v
 
+## Primary (cream paper), confirm (navy), destructive outline (rust border, armed = solid rust),
+## affirmative (sea-glass). Kraft stays the default secondary tag.
+static func paint_primary(b: Button) -> void:
+	var m := Vector4(12, 8, 10, 10)
+	var pad := Vector4(20, 7, 16, 10)
+	b.add_theme_stylebox_override("normal", box("tag_paper", m, pad))
+	b.add_theme_stylebox_override("hover", box("tag_kraft_hover", m, pad))
+	b.add_theme_stylebox_override("pressed", box("tag_kraft_hover", m, pad + Vector4(0, 2, 0, -2)))
+	b.add_theme_stylebox_override("disabled", box("tag_dim", m, pad))
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, INK)
+	b.add_theme_color_override("font_disabled_color", Color(INK, 0.55))
+
+static func paint_flat(b: Button, bg: Color, border: Color, ink: Color, border_w := 2, radius := 6) -> void:
+	var n := style(bg, border, radius, border_w)
+	var h := style(bg.lightened(0.08) if bg.a > 0.0 else Color(ink, 0.08), border.lightened(0.1), radius, border_w)
+	n.content_margin_top = 7
+	n.content_margin_bottom = 8
+	h.content_margin_top = 7
+	h.content_margin_bottom = 8
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("disabled", style(Color(bg, bg.a * 0.35), Color(border, 0.35), radius, border_w))
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, ink)
+	b.add_theme_color_override("font_disabled_color", Color(ink, 0.4))
+
+## Destructive action. Unarmed: rust outline and rust text. Armed: solid rust.
+static func paint_danger(b: Button, armed := false, on_paper := false) -> void:
+	if armed:
+		paint(b, RUST)
+	else:
+		paint_flat(b, Color.TRANSPARENT, RUST, RUST if on_paper else Color("d98a6a"), 1)
+
+static func paint_seaglass(b: Button) -> void:
+	paint_flat(b, Color("3f5d50"), SEA_GLASS, CREAM, 2)
+
+## A quiet disclosure / navigation link: sea-glass text, no fill.
+static func link(text: String, cb: Callable, size := XS) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", bold())
+	b.add_theme_font_size_override("font_size", size)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var s := StyleBoxEmpty.new()
+		s.content_margin_left = 2
+		s.content_margin_right = 2
+		b.add_theme_stylebox_override(st, s)
+	b.add_theme_color_override("font_color", Color("9cbfb0"))
+	b.add_theme_color_override("font_hover_color", CREAM)
+	b.add_theme_color_override("font_pressed_color", CREAM)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.pressed.connect(cb)
+	b.pressed.connect(func() -> void: Sfx.play("click", -12.0))
+	return b
+
+## A small sand chip for hazards, states and tags on paper/kraft ("Flooded", "4 hazards").
+static func pill(text: String, ink := INK, fill := CHIP, size := XS) -> PanelContainer:
+	var p := PanelContainer.new()
+	var s := style(fill, Color(INK_SOFT, 0.45), 4, 1)
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	s.content_margin_top = 2
+	s.content_margin_bottom = 3
+	p.add_theme_stylebox_override("panel", s)
+	var l := tag(text, ink, size)
+	l.name = "Text"
+	p.add_child(l)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+## A kraft backing for prompts that sit over the 3D scene. Never leave prompt text bare on the world.
+static func prompt_box() -> StyleBoxFlat:
+	var s := style(Color(0.07, 0.11, 0.12, 0.72), Color(ROPE, 0.55), 8, 1)
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	s.content_margin_top = 5
+	s.content_margin_bottom = 6
+	return s
+
+## Ledger row: label, dotted leader, right-aligned value (one right edge per column).
+static func leader_row(label_text: String, value: String, value_color := INK, label_color := INK_SOFT, size := S) -> HBoxContainer:
+	var h := hbox(6)
+	var l := label(label_text, size, label_color)
+	l.name = "Label"
+	h.add_child(l)
+	var d := Leader.new()
+	d.color = Color(label_color, 0.35)
+	d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d.custom_minimum_size = Vector2(16, size)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(d)
+	var v := title(value, size, value_color)
+	v.name = "Value"
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(v)
+	return h
+
+class Leader extends Control:
+	var color := Color(0, 0, 0, 0.3)
+	func _draw() -> void:
+		var y := size.y * 0.72
+		var x := 2.0
+		while x < size.x - 2.0:
+			draw_rect(Rect2(x, y, 2, 2), color)
+			x += 6.0
+
+## A vertical fade, pinned over the bottom of a scroll area so rows dissolve instead of being sliced.
+static func fade(color: Color, height := 28) -> TextureRect:
+	var g := Gradient.new()
+	g.set_color(0, Color(color, 0.0))
+	g.set_color(1, color)
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill_from = Vector2(0, 0)
+	tex.fill_to = Vector2(0, 1)
+	tex.width = 8
+	tex.height = 32
+	var r := TextureRect.new()
+	r.texture = tex
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.custom_minimum_size = Vector2(0, height)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+## A slim gauge with a visible track (so an empty bar still reads as a bar).
+static func gauge(fill: Color, height := 6.0) -> Bar:
+	var b := bar(fill, height)
+	b.min_fill = 0.04
+	b.track = Color(0, 0, 0, 0.16)
+	b.edge = Color(0, 0, 0, 0.12)
+	return b
+
 static func spacer(min_x := 0, min_y := 0) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(min_x, min_y)
@@ -385,6 +534,9 @@ class Wave extends Control:
 class Bar extends Control:
 	var fill := Color(0.47, 0.82, 0.68)
 	var value := 0.0
+	var min_fill := 0.0
+	var track := Color(0.03, 0.06, 0.07, 0.85)
+	var edge := BORDER
 
 	func set_value(v: float) -> void:
 		if not is_equal_approx(v, value):
@@ -392,7 +544,7 @@ class Bar extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		UiKit.draw_bar(self, Rect2(Vector2.ZERO, size), value, fill)
+		UiKit.draw_bar(self, Rect2(Vector2.ZERO, size), maxf(value, min_fill) if value > 0.0 else value, fill, track, edge)
 
 
 ## A small hand-drawn glyph (no emoji fonts needed): coin, oyster, meat, pearl, shell, crew, spark.
